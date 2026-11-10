@@ -3,29 +3,67 @@ using UnityEngine;
 
 public class PlayerMovement : MonoBehaviour
 {
+    [Header("Movement")]
     public float speed = 4f;
+    public float minX = -15f;
+    public float maxX = 15f;
 
-    Animator anim;
+    [Header("Character")]
+    public Transform characterModel;
+
+    private Animator anim;
+    private bool facingRight = true;
 
     void Start()
     {
-        anim = GetComponent<Animator>();
+        anim = characterModel.GetComponent<Animator>();
+
+        if (anim == null)
+        {
+            Debug.LogError("Animator not found on Character Model!");
+        }
     }
 
     void Update()
     {
-        float move = 0;
+        float move = 0f;
 
+        // Get movement input
         if (Input.GetKey(KeyCode.RightArrow))
-            move = 1;
+            move = 1f;
+        else if (Input.GetKey(KeyCode.LeftArrow))
+            move = -1f;
 
-        if (Input.GetKey(KeyCode.LeftArrow))
-            move = -1;
+        // Update animation
+        if (anim != null)
+        {
+            anim.SetBool("Walking", move != 0f);
+        }
 
-        transform.Translate(
-            Vector3.right * move * speed * Time.deltaTime
-        );
+        // Change character direction
+        if (move > 0 && !facingRight)
+        {
+            Flip();
+        }
+        else if (move < 0 && facingRight)
+        {
+            Flip();
+        }
 
-        anim.SetBool("Walking", move != 0);
+        // Move player within boundaries
+        Vector3 position = transform.position;
+
+        position.x += move * speed * Time.deltaTime;
+        position.x = Mathf.Clamp(position.x, minX, maxX);
+
+        transform.position = position;
+    }
+
+    void Flip()
+    {
+        facingRight = !facingRight;
+
+        characterModel.Rotate(0f, 180f, 0f);
     }
 }
+

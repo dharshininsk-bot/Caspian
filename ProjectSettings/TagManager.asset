@@ -6,6 +6,7 @@ TagManager:
   tags:
   - Car
   - Shop
+  - Bank
   layers:
   - Default
   - TransparentFX
@@ -42,6 +43,15 @@ TagManager:
   m_SortingLayers:
   - name: Default
     uniqueID: 0
+    locked: 0
+  - name: Trees
+    uniqueID: 4021072015
+    locked: 0
+  - name: Buildings
+    uniqueID: 3408586267
+    locked: 0
+  - name: Player
+    uniqueID: 3584245253
     locked: 0
   m_RenderingLayers:
   - Default

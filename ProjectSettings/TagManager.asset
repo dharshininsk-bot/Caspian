@@ -5,6 +5,7 @@ TagManager:
   serializedVersion: 3
   tags:
   - Car
+  - Shop
   layers:
   - Default
   - TransparentFX

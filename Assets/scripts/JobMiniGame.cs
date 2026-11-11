@@ -164,6 +164,11 @@ public class JobMiniGame : MonoBehaviour
 
     void Start()
     {
+        if (MoneyManager.Instance != null)
+        {
+            MoneyManager.Instance.RecordJobClockIn();
+        }
+
         InitializeRecords();
         SetupInputEvents();
         SpawnNextRecord();
@@ -411,6 +416,21 @@ public class JobMiniGame : MonoBehaviour
 
             // Commit row to Excel spreadsheet
             AddCompletedRowToSpreadsheet(completedRecordsCount, currentRecord);
+
+            // Award salary for completed record to central MoneyManager
+            if (MoneyManager.Instance != null)
+            {
+                float rowSalary = 50f;
+                if (!string.IsNullOrEmpty(currentRecord.amount))
+                {
+                    string clean = NormalizeAmountString(currentRecord.amount);
+                    if (float.TryParse(clean, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out float parsed) && parsed > 0f)
+                    {
+                        rowSalary = parsed;
+                    }
+                }
+                MoneyManager.Instance.AddMoney(rowSalary);
+            }
 
             // Move to next record
             SpawnNextRecord();

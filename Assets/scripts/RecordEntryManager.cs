@@ -99,6 +99,12 @@ public class RecordEntryManager : MonoBehaviour
     {
         ApplyCharacterLimits();
         
+        // Register clock-in with central manager
+        if (MoneyManager.Instance != null)
+        {
+            MoneyManager.Instance.RecordJobClockIn();
+        }
+
         if (instructionCanvas) instructionCanvas.SetActive(true);
         if (dataEntryCanvas) dataEntryCanvas.SetActive(false);
         if (bossCanvas) bossCanvas.SetActive(false);
@@ -231,7 +237,7 @@ public class RecordEntryManager : MonoBehaviour
             int displaySno = currentRowIndex + 1;
             if (promptText != null)
             {
-                promptText.text = $"Type Row {displaySno}:\nS.no: {displaySno} | ID: {current.customerID} | Name: {current.name} | Item: {current.item} | Cost: {current.cost}";
+                promptText.text = $"S.no: {displaySno} | ID: {current.customerID} | Name: {current.name} | Item: {current.item} | Cost: {current.cost}";
             }
         }
         recordTimer = 0f; // Reset timer when moving to a new record row
@@ -331,7 +337,7 @@ public class RecordEntryManager : MonoBehaviour
             if (promptText != null)
             {
                 promptText.text = "<color=red>Entry wrong. Check again</color>\n" +
-                                  $"Row {displaySno} Target:\nS.no: {displaySno} | ID: {target.customerID} | Name: {target.name} | Item: {target.item} | Cost: {target.cost}";
+                                  $"S.no: {displaySno} | ID: {target.customerID} | Name: {target.name} | Item: {target.item} | Cost: {target.cost}";
             }
         }
     }
@@ -344,13 +350,26 @@ public class RecordEntryManager : MonoBehaviour
         if (dataEntryCanvas) dataEntryCanvas.SetActive(false);
         if (endCanvas) endCanvas.SetActive(true);
 
-        float incomeTax = totalEarnings * 0.10f; 
-        float netTakeHome = totalEarnings - incomeTax - totalPenalties;
-        if (netTakeHome < 0) netTakeHome = 0f;
+        float baseSalary = MoneyManager.Instance != null ? MoneyManager.Instance.GetCurrentDecadeSalary() : 150f;
+        bool isLate = MoneyManager.Instance != null && MoneyManager.Instance.IsLateForJob;
+        float latePenalty = isLate ? (MoneyManager.Instance != null ? MoneyManager.Instance.GetLateJobPenalty() : 50f) : 0f;
 
-        if (summaryEarningsText) summaryEarningsText.text = $"Gross Earnings:      ${totalEarnings:F2}";
-        if (summaryTaxText) summaryTaxText.text =              $"Income Tax (10%):    -${incomeTax:F2}";
-        if (summaryPenaltyText) summaryPenaltyText.text =      $"Slow Work Penalties: -${totalPenalties:F2}";
-        if (summaryNetTakeHomeText) summaryNetTakeHomeText.text = $"Net Take Home:       ${netTakeHome:F2}";
+        float netTakeHome = Mathf.Max(0f, baseSalary - latePenalty - totalPenalties);
+
+        if (summaryEarningsText) summaryEarningsText.text = $"Base Salary:         AU {baseSalary:F0}";
+        if (summaryTaxText) summaryTaxText.text = isLate ? $"Late Clock-in:      -AU {latePenalty:F0} (LATE!)" : $"Clock-in Status:     ON TIME (+AU 0)";
+        if (summaryPenaltyText) summaryPenaltyText.text =      $"Slow Typing Penalties: -AU {totalPenalties:F0}";
+        if (summaryNetTakeHomeText) summaryNetTakeHomeText.text = $"Net Take Home:       AU {netTakeHome:F0}";
+
+        // Award net take home paycheck to the central MoneyManager
+        if (MoneyManager.Instance != null)
+        {
+            MoneyManager.Instance.RecordJobCompleted();
+            if (netTakeHome > 0f)
+            {
+                MoneyManager.Instance.AddMoney(netTakeHome);
+                Debug.Log($"[Job] Caspian received net salary: AU {netTakeHome:F0}. Central Balance: {MoneyManager.Instance.FormatMoney(MoneyManager.Instance.CurrentMoney)}");
+            }
+        }
     }
 }

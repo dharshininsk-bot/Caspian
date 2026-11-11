@@ -1642,12 +1642,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0cd44c1031e13a943bb63640046fad76, type: 3}
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.CanvasScaler
-  m_UiScaleMode: 0
+  m_UiScaleMode: 1
   m_ReferencePixelsPerUnit: 100
   m_ScaleFactor: 1
-  m_ReferenceResolution: {x: 800, y: 600}
+  m_ReferenceResolution: {x: 1920, y: 1080}
   m_ScreenMatchMode: 0
-  m_MatchWidthOrHeight: 0
+  m_MatchWidthOrHeight: 1
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
   m_DefaultSpriteDPI: 96
@@ -3344,6 +3344,93 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1446722385}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2014226179
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2014226181}
+  - component: {fileID: 2014226180}
+  m_Layer: 0
+  m_Name: MoneyManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2014226180
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2014226179}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2ff70e6acfa61ef4b81c88d9c2a7c8c6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MoneyManager
+  startingMoney: 100
+  startingSpirit: 100
+  startingAge: 25
+  thresholdMoney: 50
+  thresholdSpirit: 20
+  cycleDurationSeconds: 180
+  firstMinuteJobWindowSeconds: 60
+  totalDecades: 4
+  yearsPerDecade: 10
+  decadeSalaries:
+  - 150
+  - 320
+  - 500
+  - 700
+  decadeLatePenalties:
+  - 50
+  - 75
+  - 100
+  - 150
+  decadeGameCosts:
+  - 200
+  - 250
+  - 320
+  - 400
+  passiveSpiritDrainPerSecond: 0.05
+  therapistCost: 100
+  therapistRestoreAmount: 60
+  currencySymbol: AU
+  customTherapistPopupSprite: {fileID: 0}
+  customDecadeTransitionSprite: {fileID: 0}
+  customRetirementSprite: {fileID: 0}
+  customLowFundsSprite: {fileID: 0}
+  currentMoney: 50000
+  currentSpirit: 100
+  currentAge: 25
+  currentDecadeIndex: 0
+  decadeTimer: 600
+  isDecadeRunning: 1
+  hasClockedInThisDecade: 0
+  isLateForJob: 0
+  isTherapistModalOpen: 0
+  isLowFundsAlertOpen: 0
+  activeInvestments: []
+--- !u!4 &2014226181
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2014226179}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 1270.2314, y: 736.05786, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2122890884
 GameObject:
   m_ObjectHideFlags: 0
@@ -3541,3 +3628,4 @@ SceneRoots:
   - {fileID: 1787687566}
   - {fileID: 407632613}
   - {fileID: 904522517}
+  - {fileID: 2014226181}

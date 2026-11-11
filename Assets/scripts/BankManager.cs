@@ -49,12 +49,12 @@ public class BankManager : MonoBehaviour
 
     [Header("Player Financial Stats")]
     public int creditScore = 780;
-    public int age = 22;
-    public float netWorth = 150000f;
-    public float bankBalance = 50000f;
+    public int age = 25;
+    public float netWorth = 1000f;
+    public float bankBalance = 100f;
 
-    [Header("Duration Selection (0 = 1 yr, 1 = 3 yrs, 2 = 5 yrs)")]
-    public int selectedDurationIndex = 2; // Default to 5 yrs (or 3 yrs for Loan)
+    [Header("Duration Selection (0 = 10 yrs, 1 = 20 yrs, 2 = 30 yrs)")]
+    public int selectedDurationIndex = 0; // Default to 10 yrs
 
     [Header("Currency Symbol")]
     public string currencySymbol = "AU"; // Uses AU as requested (no emoji, no boxes)
@@ -104,8 +104,28 @@ public class BankManager : MonoBehaviour
         RemoveDurationButtons();
     }
 
+    private void OnEnable()
+    {
+        MoneyManager.OnMoneyChanged += HandleCentralMoneyChanged;
+    }
+
+    private void OnDisable()
+    {
+        MoneyManager.OnMoneyChanged -= HandleCentralMoneyChanged;
+    }
+
+    private void HandleCentralMoneyChanged(float newMoney)
+    {
+        bankBalance = newMoney;
+        UpdateDashboardUI();
+    }
+
     void Start()
     {
+        if (MoneyManager.Instance != null)
+        {
+            bankBalance = MoneyManager.Instance.CurrentMoney;
+        }
         RemoveDurationButtons();
         AutoWireSceneButtons();
         SetupTMPLinkHandler();
@@ -273,6 +293,12 @@ public class BankManager : MonoBehaviour
 
     public void UpdateDashboardUI()
     {
+        if (MoneyManager.Instance != null)
+        {
+            bankBalance = MoneyManager.Instance.CurrentMoney;
+            age = MoneyManager.Instance.CurrentAge;
+        }
+
         if (creditScoreText != null) creditScoreText.text = creditScore.ToString();
         if (ageText != null) ageText.text = age.ToString();
         if (netWorthText != null) netWorthText.text = FormatMoney(netWorth);
@@ -382,6 +408,11 @@ public class BankManager : MonoBehaviour
 
     public void UpdateDynamicCalculations()
     {
+        if (MoneyManager.Instance != null)
+        {
+            bankBalance = MoneyManager.Instance.CurrentMoney;
+        }
+
         float inputVal = 0f;
         if (amountInputField != null)
         {
@@ -436,14 +467,14 @@ public class BankManager : MonoBehaviour
                 }
 
                 // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
-                int tenure = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 3 : 5);
-                float rate = selectedDurationIndex == 0 ? 0.06f : (selectedDurationIndex == 1 ? 0.07f : 0.075f);
+                int tenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
+                float rate = selectedDurationIndex == 0 ? 0.08f : (selectedDurationIndex == 1 ? 0.10f : 0.12f);
                 float simpleInterest = inputVal * rate * tenure;
                 float maturityVal = inputVal + simpleInterest;
 
-                string fdCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>1 year  –  6% interest</b></color>" : $"{uncheck} <color=#E0E0E0>1 year  –  6% interest</color>";
-                string fdCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>3 years –  7% interest</b></color>" : $"{uncheck} <color=#E0E0E0>3 years –  7% interest</color>";
-                string fdCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>5 years –  7.5% interest</b></color>" : $"{uncheck} <color=#E0E0E0>5 years –  7.5% interest</color>";
+                string fdCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>10 Years –  8.0% p.a. (Matures next decade)</b></color>" : $"{uncheck} <color=#E0E0E0>10 Years –  8.0% p.a.</color>";
+                string fdCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>20 Years – 10.0% p.a. (Matures in 2 decades)</b></color>" : $"{uncheck} <color=#E0E0E0>20 Years – 10.0% p.a.</color>";
+                string fdCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>30 Years – 12.0% p.a. (Matures at retirement)</b></color>" : $"{uncheck} <color=#E0E0E0>30 Years – 12.0% p.a.</color>";
 
                 if (dynamicCalculationText != null)
                 {
@@ -473,18 +504,18 @@ public class BankManager : MonoBehaviour
                 }
 
                 // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
-                int loanYears = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 3 : 5);
+                int loanYears = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
                 int loanMonths = loanYears * 12;
-                float annualRate = 0.12f;
+                float annualRate = 0.10f;
                 float monthlyRate = annualRate / 12f;
 
                 float emiFactor = Mathf.Pow(1f + monthlyRate, loanMonths);
                 float monthlyEMI = inputVal * monthlyRate * emiFactor / (emiFactor - 1f);
                 float totalRepayment = monthlyEMI * loanMonths;
 
-                string lCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>1 year  (12 months)</b></color>" : $"{uncheck} <color=#E0E0E0>1 year  (12 months)</color>";
-                string lCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>3 years (36 months)</b></color>" : $"{uncheck} <color=#E0E0E0>3 years (36 months)</color>";
-                string lCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>5 years (60 months)</b></color>" : $"{uncheck} <color=#E0E0E0>5 years (60 months)</color>";
+                string lCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>10 Years (120 months)</b></color>" : $"{uncheck} <color=#E0E0E0>10 Years (120 months)</color>";
+                string lCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>20 Years (240 months)</b></color>" : $"{uncheck} <color=#E0E0E0>20 Years (240 months)</color>";
+                string lCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>30 Years (360 months)</b></color>" : $"{uncheck} <color=#E0E0E0>30 Years (360 months)</color>";
 
                 if (dynamicCalculationText != null)
                 {
@@ -494,7 +525,7 @@ public class BankManager : MonoBehaviour
                         $"<link=\"1\">{lCheck2}</link>\n" +
                         $"<link=\"2\">{lCheck3}</link>\n\n" +
                         $"<b><color=#CFD8DC>Interest rate</color></b>\n" +
-                        $"<color=#FFFFFF><b>12% p.a.</b></color>\n\n" +
+                        $"<color=#FFFFFF><b>10% p.a.</b></color>\n\n" +
                         $"<b><color=#80D8FF>Monthly EMI</color></b>\n" +
                         $"<size=125%><color=#FFD54F><b>{FormatMoney(monthlyEMI)}</b></color></size>\n\n" +
                         $"<b><color=#CFD8DC>Total repayment</color></b>\n" +
@@ -565,17 +596,28 @@ public class BankManager : MonoBehaviour
                 if (bankBalance >= inputVal)
                 {
                     bankBalance -= inputVal;
+                    if (MoneyManager.Instance != null)
+                    {
+                        MoneyManager.Instance.SpendMoney(inputVal);
+                    }
                     activeFdAmount = inputVal;
 
-                    int tenure = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 3 : 5);
-                    float rate = selectedDurationIndex == 0 ? 0.06f : (selectedDurationIndex == 1 ? 0.07f : 0.075f);
+                    int tenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
+                    float rate = selectedDurationIndex == 0 ? 0.08f : (selectedDurationIndex == 1 ? 0.10f : 0.12f);
                     float maturity = inputVal + (inputVal * rate * tenure);
 
+                    if (MoneyManager.Instance != null)
+                    {
+                        MoneyManager.Instance.SpendMoney(inputVal);
+                        MoneyManager.Instance.RegisterInvestment(inputVal, tenure, rate, maturity);
+                    }
+                    activeFdAmount += inputVal;
+
                     netWorth += (maturity - inputVal);
-                    creditScore += 10;
+                    creditScore += 15;
 
                     fdHistory.Insert(0, new BankTransaction(ProductType.FD, inputVal, tenure, rate * 100f, maturity, "ACTIVE"));
-                    Debug.Log($"[Bank] FD of {FormatMoney(inputVal)} opened for {tenure} years.");
+                    Debug.Log($"[Bank] FD of {FormatMoney(inputVal)} opened for {tenure} years. Will mature with interest when decades pass!");
                 }
                 else
                 {
@@ -586,11 +628,15 @@ public class BankManager : MonoBehaviour
 
             case ProductType.Loan:
                 bankBalance += inputVal;
-                activeLoanAmount = inputVal;
+                if (MoneyManager.Instance != null)
+                {
+                    MoneyManager.Instance.AddMoney(inputVal);
+                }
+                activeLoanAmount += inputVal;
 
-                int loanTenure = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 3 : 5);
+                int loanTenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
                 int months = loanTenure * 12;
-                float mRate = 0.12f / 12f;
+                float mRate = 0.10f / 12f;
                 float factor = Mathf.Pow(1f + mRate, months);
                 float emi = inputVal * mRate * factor / (factor - 1f);
                 float totalRepay = emi * months;
@@ -606,6 +652,10 @@ public class BankManager : MonoBehaviour
                 if (bankBalance >= inputVal)
                 {
                     bankBalance -= inputVal;
+                    if (MoneyManager.Instance != null)
+                    {
+                        MoneyManager.Instance.SpendMoney(inputVal);
+                    }
                     activeEmergencyAmount = inputVal;
                     float coverage = inputVal / MonthlyEssentialExpenses;
 

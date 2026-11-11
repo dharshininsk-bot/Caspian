@@ -17,6 +17,15 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Finalized/Job_Me.unity
     guid: 0cb3d45a17bbc794588d142906ac8334
+  - enabled: 1
+    path: Assets/Scenes/Finalized/platformer.unity
+    guid: a50ef11ab649bd34494157458f096bac
+  - enabled: 1
+    path: Assets/Scenes/Finalized/Sea.unity
+    guid: acfed16d882502e48904d35b552ae80d
+  - enabled: 1
+    path: Assets/Scenes/Finalized/CarGame.unity
+    guid: c462be4e3b1b2014d9cf0114c25d2f91
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

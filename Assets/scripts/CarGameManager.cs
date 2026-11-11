@@ -7,9 +7,10 @@ public class GameManager : MonoBehaviour
 {
     public static GameManager Instance;
 
-    [Header("Counters")]
+    [Header("Counters & Score")]
     public int coins = 0;
     public int hearts = 0;
+    public int score = 0;
 
     [Header("UI References")]
     public TMP_Text coinCountText;
@@ -51,7 +52,7 @@ public class GameManager : MonoBehaviour
         UpdateUI();
     }
 
-    // Collect a coin
+    // Collect a coin (Points scaled by central Spirit)
     public void CollectCoin(bool correctWorld)
     {
         if (isGameOver) return;
@@ -59,10 +60,20 @@ public class GameManager : MonoBehaviour
         if (correctWorld)
         {
             coins++;
+            float spiritMultiplier = MoneyManager.Instance != null ? Mathf.Max(0.2f, MoneyManager.Instance.CurrentSpirit / 100f) : 1f;
+            int pointsEarned = Mathf.RoundToInt(10 * spiritMultiplier);
+            score += pointsEarned;
+
+            // Playing games restores a bit of mental health
+            if (MoneyManager.Instance != null)
+            {
+                MoneyManager.Instance.AddSpirit(1.5f);
+            }
         }
         else
         {
             coins--;
+            score = Mathf.Max(0, score - 5);
         }
 
         UpdateUI();
@@ -76,6 +87,10 @@ public class GameManager : MonoBehaviour
         if (correctWorld)
         {
             hearts++;
+            if (MoneyManager.Instance != null)
+            {
+                MoneyManager.Instance.AddSpirit(2f);
+            }
         }
         else
         {
@@ -90,7 +105,8 @@ public class GameManager : MonoBehaviour
     {
         if (coinCountText != null)
         {
-            coinCountText.text = "COINS: " + coins;
+            float spiritMultiplier = MoneyManager.Instance != null ? (MoneyManager.Instance.CurrentSpirit / 100f) : 1f;
+            coinCountText.text = $"COINS: {coins}  |  SCORE: {score} (x{spiritMultiplier:F1} Spirit)";
         }
 
         if (heartCountText != null)

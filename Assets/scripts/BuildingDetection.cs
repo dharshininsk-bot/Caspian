@@ -33,6 +33,18 @@ public class LocationInteraction : MonoBehaviour
 
     public void LoadTargetScene()
     {
+        if (!string.IsNullOrEmpty(sceneName))
+        {
+            string s = sceneName.ToLowerInvariant();
+            if (s.Contains("job") || s.Contains("office"))
+            {
+                if (MoneyManager.Instance != null)
+                {
+                    MoneyManager.Instance.RecordJobClockIn();
+                }
+            }
+        }
+
         SceneManager.LoadScene(sceneName);
     }
 }

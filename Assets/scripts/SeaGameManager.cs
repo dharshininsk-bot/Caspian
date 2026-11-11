@@ -91,6 +91,9 @@ public class SeaGameManager : MonoBehaviour
             return;
         }
 
+        // Keep sand background covering full camera aspect
+        FitBackgroundToCamera();
+
         // Raycast click detection as backup to OnMouseDown
         HandleMouseClick();
 
@@ -352,7 +355,6 @@ public class SeaGameManager : MonoBehaviour
         {
             GameObject bg = new GameObject("Background_Sand");
             bg.transform.position = new Vector3(0f, 0f, 5.0f);
-            bg.transform.localScale = new Vector3(4.5f, 4.0f, 1f);
 
             SpriteRenderer sr = bg.AddComponent<SpriteRenderer>();
             sr.sprite = backgroundSandSprite;
@@ -360,6 +362,8 @@ public class SeaGameManager : MonoBehaviour
 
             backgroundSandObject = bg.transform;
         }
+
+        FitBackgroundToCamera();
 
         // 2. Water Wave
         if (waterObject == null && waterSprite != null)
@@ -380,6 +384,53 @@ public class SeaGameManager : MonoBehaviour
             waterObject.position = waterInitialPos;
             waterObject.rotation = Quaternion.Euler(0f, 0f, 180f);
         }
+    }
+
+    /// <summary>
+    /// Dynamically scales and centers the background sand image so it always covers
+    /// 100% of the camera viewport across any screen aspect ratio (16:9, 16:10, 21:9, etc.).
+    /// </summary>
+    void FitBackgroundToCamera()
+    {
+        if (backgroundSandObject == null || backgroundSandSprite == null) return;
+
+        Camera cam = Camera.main;
+        if (cam == null) return;
+
+        float sandZ = backgroundSandObject.position.z;
+
+        // 1. Center the background directly on the camera's X and Y
+        backgroundSandObject.position = new Vector3(cam.transform.position.x, cam.transform.position.y, sandZ);
+
+        // 2. Calculate camera frustum dimensions at the sand plane depth
+        float distance = Mathf.Abs(sandZ - cam.transform.position.z);
+        float frustumHeight;
+
+        if (cam.orthographic)
+        {
+            frustumHeight = 2f * cam.orthographicSize;
+        }
+        else
+        {
+            frustumHeight = 2f * distance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        }
+
+        float frustumWidth = frustumHeight * cam.aspect;
+
+        // 3. Measure native sprite dimensions
+        Vector2 spriteSize = backgroundSandSprite.rect.size / backgroundSandSprite.pixelsPerUnit;
+        if (spriteSize.x <= 0f || spriteSize.y <= 0f) return;
+
+        // 4. Calculate scale required to cover width and height with 10% safety margin
+        float targetWidth = frustumWidth * 1.10f;
+        float targetHeight = frustumHeight * 1.10f;
+
+        float scaleX = targetWidth / spriteSize.x;
+        float scaleY = targetHeight / spriteSize.y;
+
+        // Aspect-fill: use the maximum scale so it completely fills the screen without black bars
+        float fillScale = Mathf.Max(scaleX, scaleY);
+        backgroundSandObject.localScale = new Vector3(fillScale, fillScale, 1f);
     }
 
 #if UNITY_EDITOR

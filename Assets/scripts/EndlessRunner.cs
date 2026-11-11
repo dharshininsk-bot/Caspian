@@ -564,8 +564,25 @@ public class EndlessRunner : MonoBehaviour
             float cx = Screen.width / 2f;
             float cy = Screen.height / 2f;
 
-            GUI.Label(new Rect(cx - 200, cy - 60, 400, 50), "GAME OVER", goStyle);
-            GUI.Label(new Rect(cx - 200, cy, 400, 40), "Press 'R' to Restart", subStyle);
+            GUI.Label(new Rect(cx - 200, cy - 80, 400, 50), "GAME OVER", goStyle);
+            GUI.Label(new Rect(cx - 200, cy - 25, 400, 30), "Press 'R' to Restart", subStyle);
+
+            GUIStyle btnStyle = new GUIStyle(GUI.skin.button);
+            btnStyle.fontSize = 20;
+            btnStyle.fontStyle = FontStyle.Bold;
+
+            GUI.backgroundColor = new Color(0.2f, 0.8f, 0.3f, 1f);
+            if (GUI.Button(new Rect(cx - 120, cy + 25, 240, 48), "Play Again (R)", btnStyle))
+            {
+                RestartGame();
+            }
+
+            GUI.backgroundColor = new Color(0.25f, 0.55f, 0.85f, 1f);
+            if (GUI.Button(new Rect(cx - 120, cy + 85, 240, 48), "Go to Home", btnStyle))
+            {
+                Time.timeScale = 1f;
+                SceneManager.LoadScene("worldNew");
+            }
         }
     }
 }

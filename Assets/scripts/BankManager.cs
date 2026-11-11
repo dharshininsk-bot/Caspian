@@ -50,8 +50,8 @@ public class BankManager : MonoBehaviour
     [Header("Player Financial Stats")]
     public int creditScore = 780;
     public int age = 25;
-    public float netWorth = 1000f;
-    public float bankBalance = 100f;
+    public float netWorth = 50f;
+    public float bankBalance = 50f;
 
     [Header("Duration Selection (0 = 10 yrs, 1 = 20 yrs, 2 = 30 yrs)")]
     public int selectedDurationIndex = 0; // Default to 10 yrs
@@ -89,10 +89,10 @@ public class BankManager : MonoBehaviour
     private List<BankTransaction> emergencyHistory = new List<BankTransaction>();
 
     // Baseline values for products
-    private float activeFdAmount = 20000f;
-    private float activeLoanAmount = 100000f;
-    private float activeEmergencyAmount = 45000f;
-    private const float MonthlyEssentialExpenses = 15000f;
+    private float activeFdAmount = 0f;
+    private float activeLoanAmount = 0f;
+    private float activeEmergencyAmount = 0f;
+    private const float MonthlyEssentialExpenses = 50f;
 
     // Transient UI message for transaction feedback
     private string transactionFeedbackMessage = "";
@@ -152,19 +152,9 @@ public class BankManager : MonoBehaviour
 
     private void InitializeSampleHistory()
     {
-        if (fdHistory.Count == 0)
-        {
-            fdHistory.Add(new BankTransaction(ProductType.FD, 20000f, 5, 7.5f, 27500f, "ACTIVE"));
-            fdHistory.Add(new BankTransaction(ProductType.FD, 10000f, 1, 6.0f, 10600f, "MATURED"));
-        }
-        if (loanHistory.Count == 0)
-        {
-            loanHistory.Add(new BankTransaction(ProductType.Loan, 100000f, 3, 12.0f, 3321f, "DISBURSED"));
-        }
-        if (emergencyHistory.Count == 0)
-        {
-            emergencyHistory.Add(new BankTransaction(ProductType.EmergencyFund, 45000f, 3, 0f, 3f, "ON TRACK"));
-        }
+        fdHistory.Clear();
+        loanHistory.Clear();
+        emergencyHistory.Clear();
     }
 
     private void ConfigureHeaderLayout()
@@ -244,13 +234,13 @@ public class BankManager : MonoBehaviour
             switch (currentProduct)
             {
                 case ProductType.FD:
-                    amountInputField.text = activeFdAmount.ToString("F0");
+                    amountInputField.text = activeFdAmount > 0 ? activeFdAmount.ToString("F0") : "100";
                     break;
                 case ProductType.Loan:
-                    amountInputField.text = activeLoanAmount.ToString("F0");
+                    amountInputField.text = activeLoanAmount > 0 ? activeLoanAmount.ToString("F0") : "500";
                     break;
                 case ProductType.EmergencyFund:
-                    amountInputField.text = activeEmergencyAmount.ToString("F0");
+                    amountInputField.text = activeEmergencyAmount > 0 ? activeEmergencyAmount.ToString("F0") : "50";
                     break;
             }
         }
@@ -275,12 +265,12 @@ public class BankManager : MonoBehaviour
     {
         selectedDurationIndex = Mathf.Clamp(index, 0, 2);
 
-        // If Emergency Fund, selecting tier updates default amount to 1 mo, 3 mo, or 6 mo
+        // If Emergency Fund, selecting tier updates default amount to 1 mo, 2 mo, or 3 mo
         if (currentProduct == ProductType.EmergencyFund && amountInputField != null)
         {
-            if (selectedDurationIndex == 0) amountInputField.text = "15000";
-            else if (selectedDurationIndex == 1) amountInputField.text = "45000";
-            else if (selectedDurationIndex == 2) amountInputField.text = "90000";
+            if (selectedDurationIndex == 0) amountInputField.text = "50";
+            else if (selectedDurationIndex == 1) amountInputField.text = "100";
+            else if (selectedDurationIndex == 2) amountInputField.text = "150";
         }
 
         transactionFeedbackMessage = "";
@@ -298,6 +288,9 @@ public class BankManager : MonoBehaviour
             bankBalance = MoneyManager.Instance.CurrentMoney;
             age = MoneyManager.Instance.CurrentAge;
         }
+
+        // Net worth accounts for liquid cash, active deposits, and outstanding debts
+        netWorth = bankBalance + activeFdAmount + activeEmergencyAmount - activeLoanAmount;
 
         if (creditScoreText != null) creditScoreText.text = creditScore.ToString();
         if (ageText != null) ageText.text = age.ToString();
@@ -344,10 +337,17 @@ public class BankManager : MonoBehaviour
                         "<b><color=#E0F2F1>Product Type</color></b>       │ <b><color=#E0F2F1>Principal</color></b>     │ <b><color=#E0F2F1>Tenure</color></b>    │ <b><color=#E0F2F1>Maturity Value</color></b> │ <b><color=#E0F2F1>Status</color></b>\n" +
                         "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n";
 
-                    foreach (var tx in fdHistory)
+                    if (fdHistory.Count == 0)
                     {
-                        string statusColor = tx.status == "ACTIVE" ? "#00E676" : "#4FC3F7";
-                        fdTable += $"Fixed Deposit      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
+                        fdTable += "<i><color=#90A4AE>No deposits recorded yet. Apply below to start earning guaranteed interest!</color></i>\n";
+                    }
+                    else
+                    {
+                        foreach (var tx in fdHistory)
+                        {
+                            string statusColor = tx.status == "ACTIVE" ? "#00E676" : "#4FC3F7";
+                            fdTable += $"Fixed Deposit      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
+                        }
                     }
 
                     fdTable +=
@@ -363,15 +363,22 @@ public class BankManager : MonoBehaviour
                         "<b><color=#E0F2F1>Product Type</color></b>       │ <b><color=#E0F2F1>Loan Amount</color></b>   │ <b><color=#E0F2F1>Tenure</color></b>    │ <b><color=#E0F2F1>Monthly EMI</color></b>    │ <b><color=#E0F2F1>Status</color></b>\n" +
                         "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n";
 
-                    foreach (var tx in loanHistory)
+                    if (loanHistory.Count == 0)
                     {
-                        string statusColor = tx.status == "DISBURSED" ? "#FFB74D" : "#00E676";
-                        loanTable += $"Personal Loan      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
+                        loanTable += "<i><color=#90A4AE>No loan records found. Apply below to request funding based on credit score.</color></i>\n";
+                    }
+                    else
+                    {
+                        foreach (var tx in loanHistory)
+                        {
+                            string statusColor = tx.status == "DISBURSED" ? "#FFB74D" : "#00E676";
+                            loanTable += $"Personal Loan      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
+                        }
                     }
 
                     loanTable +=
                         "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n" +
-                        $"<color=#B2DFDB><i>Active Borrowing: {FormatMoney(activeLoanAmount)}  |  Interest: 12% p.a.</i></color>";
+                        $"<color=#B2DFDB><i>Active Borrowing: {FormatMoney(activeLoanAmount)}  |  Interest: 10% p.a.</i></color>";
                     recentsAndStatusText.text = loanTable;
                     break;
 
@@ -382,9 +389,16 @@ public class BankManager : MonoBehaviour
                         "<b><color=#E0F2F1>Target Savings</color></b>     │ <b><color=#E0F2F1>Current Saved</color></b> │ <b><color=#E0F2F1>Monthly Exp</color></b>│ <b><color=#E0F2F1>Coverage</color></b>        │ <b><color=#E0F2F1>Status</color></b>\n" +
                         "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n";
 
-                    foreach (var tx in emergencyHistory)
+                    if (emergencyHistory.Count == 0)
                     {
-                        emgTable += $"Emergency Fund     │ {FormatMoney(tx.amount),-10} │ {FormatMoney(MonthlyEssentialExpenses),-10} │ {tx.calculatedValue:F1} Months      │ <color=#00E676><b>{tx.status}</b></color>\n";
+                        emgTable += "<i><color=#90A4AE>No emergency reserves deposited yet. Save cash to protect against burnout & crises.</color></i>\n";
+                    }
+                    else
+                    {
+                        foreach (var tx in emergencyHistory)
+                        {
+                            emgTable += $"Emergency Fund     │ {FormatMoney(tx.amount),-10} │ {FormatMoney(MonthlyEssentialExpenses),-10} │ {tx.calculatedValue:F1} Months      │ <color=#00E676><b>{tx.status}</b></color>\n";
+                        }
                     }
 
                     emgTable +=
@@ -454,7 +468,7 @@ public class BankManager : MonoBehaviour
         switch (currentProduct)
         {
             case ProductType.FD:
-                if (inputVal <= 0) inputVal = activeFdAmount;
+                if (inputVal <= 0) inputVal = activeFdAmount > 0 ? activeFdAmount : 100f;
 
                 // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
@@ -483,15 +497,15 @@ public class BankManager : MonoBehaviour
                         $"<link=\"0\">{fdCheck1}</link>\n" +
                         $"<link=\"1\">{fdCheck2}</link>\n" +
                         $"<link=\"2\">{fdCheck3}</link>\n\n" +
-                        $"<b><color=#FFE082>Principal</color></b>\n" +
+                        $"<b><color=#FFE082>You Invest</color></b>\n" +
                         $"<size=115%><color=#FFFFFF><b>{FormatMoney(inputVal)}</b></color></size>\n\n" +
-                        $"<b><color=#80D8FF>Maturity value (simple interest)</color></b>\n" +
-                        $"<size=130%><color=#69F0AE><b>{FormatMoney(maturityVal)}</b></color></size>  <color=#B9F6CA>(+ {FormatMoney(simpleInterest)} Profit)</color>";
+                        $"<b><color=#80D8FF>You Receive at Maturity</color></b>\n" +
+                        $"<size=145%><color=#69F0AE><b>{FormatMoney(maturityVal)}</b></color></size>  <color=#B9F6CA>(+{FormatMoney(simpleInterest)} profit)</color>";
                 }
                 break;
 
             case ProductType.Loan:
-                if (inputVal <= 0) inputVal = activeLoanAmount;
+                if (inputVal <= 0) inputVal = activeLoanAmount > 0 ? activeLoanAmount : 500f;
 
                 // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
@@ -534,7 +548,7 @@ public class BankManager : MonoBehaviour
                 break;
 
             case ProductType.EmergencyFund:
-                if (inputVal <= 0) inputVal = activeEmergencyAmount;
+                if (inputVal <= 0) inputVal = activeEmergencyAmount > 0 ? activeEmergencyAmount : 50f;
 
                 // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
@@ -549,9 +563,9 @@ public class BankManager : MonoBehaviour
                 // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
                 float monthsCovered = inputVal / MonthlyEssentialExpenses;
 
-                string eCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>1 Month  ({FormatMoney(15000)})</b></color>" : $"{uncheck} <color=#E0E0E0>1 Month  ({FormatMoney(15000)})</color>";
-                string eCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>3 Months ({FormatMoney(45000)})</b></color>" : $"{uncheck} <color=#E0E0E0>3 Months ({FormatMoney(45000)})</color>";
-                string eCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>6 Months ({FormatMoney(90000)})</b></color>" : $"{uncheck} <color=#E0E0E0>6 Months ({FormatMoney(90000)})</color>";
+                string eCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>1 Month  ({FormatMoney(50)})</b></color>" : $"{uncheck} <color=#E0E0E0>1 Month  ({FormatMoney(50)})</color>";
+                string eCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>2 Months ({FormatMoney(100)})</b></color>" : $"{uncheck} <color=#E0E0E0>2 Months ({FormatMoney(100)})</color>";
+                string eCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>3 Months ({FormatMoney(150)})</b></color>" : $"{uncheck} <color=#E0E0E0>3 Months ({FormatMoney(150)})</color>";
 
                 if (dynamicCalculationText != null)
                 {
@@ -565,7 +579,7 @@ public class BankManager : MonoBehaviour
                         $"<b><color=#FFE082>Monthly essential expenses</color></b>\n" +
                         $"<color=#FFFFFF><b>{FormatMoney(MonthlyEssentialExpenses)}</b></color>\n\n" +
                         $"<b><color=#80D8FF>Months covered</color></b>\n" +
-                        $"<size=125%><color=#FFD54F><b>{monthsCovered:F0} months</b></color></size>  <color=#B9F6CA>(Recommended: 3–6 months)</color>";
+                        $"<size=125%><color=#FFD54F><b>{monthsCovered:F1} months</b></color></size>  <color=#B9F6CA>(Recommended: 3–6 months)</color>";
                 }
                 break;
         }
@@ -596,11 +610,7 @@ public class BankManager : MonoBehaviour
                 if (bankBalance >= inputVal)
                 {
                     bankBalance -= inputVal;
-                    if (MoneyManager.Instance != null)
-                    {
-                        MoneyManager.Instance.SpendMoney(inputVal);
-                    }
-                    activeFdAmount = inputVal;
+                    activeFdAmount += inputVal;
 
                     int tenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
                     float rate = selectedDurationIndex == 0 ? 0.08f : (selectedDurationIndex == 1 ? 0.10f : 0.12f);
@@ -611,7 +621,6 @@ public class BankManager : MonoBehaviour
                         MoneyManager.Instance.SpendMoney(inputVal);
                         MoneyManager.Instance.RegisterInvestment(inputVal, tenure, rate, maturity);
                     }
-                    activeFdAmount += inputVal;
 
                     netWorth += (maturity - inputVal);
                     creditScore += 15;
@@ -628,11 +637,11 @@ public class BankManager : MonoBehaviour
 
             case ProductType.Loan:
                 bankBalance += inputVal;
+                activeLoanAmount += inputVal;
                 if (MoneyManager.Instance != null)
                 {
                     MoneyManager.Instance.AddMoney(inputVal);
                 }
-                activeLoanAmount += inputVal;
 
                 int loanTenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
                 int months = loanTenure * 12;
@@ -644,7 +653,7 @@ public class BankManager : MonoBehaviour
                 netWorth -= (totalRepay - inputVal);
                 creditScore += 5;
 
-                loanHistory.Insert(0, new BankTransaction(ProductType.Loan, inputVal, loanTenure, 12f, emi, "DISBURSED"));
+                loanHistory.Insert(0, new BankTransaction(ProductType.Loan, inputVal, loanTenure, 10f, emi, "DISBURSED"));
                 Debug.Log($"[Bank] Loan of {FormatMoney(inputVal)} disbursed for {loanTenure} years.");
                 break;
 
@@ -652,12 +661,12 @@ public class BankManager : MonoBehaviour
                 if (bankBalance >= inputVal)
                 {
                     bankBalance -= inputVal;
+                    activeEmergencyAmount += inputVal;
                     if (MoneyManager.Instance != null)
                     {
                         MoneyManager.Instance.SpendMoney(inputVal);
                     }
-                    activeEmergencyAmount = inputVal;
-                    float coverage = inputVal / MonthlyEssentialExpenses;
+                    float coverage = MonthlyEssentialExpenses > 0 ? (activeEmergencyAmount / MonthlyEssentialExpenses) : 1f;
 
                     netWorth += inputVal * 0.05f;
                     creditScore += 15;

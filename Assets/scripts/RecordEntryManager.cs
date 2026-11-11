@@ -342,8 +342,13 @@ public class RecordEntryManager : MonoBehaviour
         }
     }
 
+    private bool hasRecordedPaycheck = false;
+
     void TriggerEndScreen()
     {
+        if (hasRecordedPaycheck) return;
+        hasRecordedPaycheck = true;
+
         gameActive = false;
         if (instructionCanvas) instructionCanvas.SetActive(false);
         if (bossCanvas) bossCanvas.SetActive(false);
@@ -370,6 +375,17 @@ public class RecordEntryManager : MonoBehaviour
                 MoneyManager.Instance.AddMoney(netTakeHome);
                 Debug.Log($"[Job] Caspian received net salary: AU {netTakeHome:F0}. Central Balance: {MoneyManager.Instance.FormatMoney(MoneyManager.Instance.CurrentMoney)}");
             }
+            // Job play drains spirit — scales up per decade (50 → 75 → 100 → 125)
+            MoneyManager.Instance.DrainSpiritForJob();
+        }
+    }
+
+    private void OnDestroy()
+    {
+        // Whatever they completed so far will be saved if completed
+        if (!hasRecordedPaycheck && totalCompletedRecords >= recordsNeededToComplete)
+        {
+            TriggerEndScreen();
         }
     }
 }

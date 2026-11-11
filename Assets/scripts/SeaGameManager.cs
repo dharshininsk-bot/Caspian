@@ -331,6 +331,12 @@ public class SeaGameManager : MonoBehaviour
     void TriggerGameOver()
     {
         isGameOver = true;
+
+        // Award spirit from pearls collected (pearlsCount * 1 per pearl)
+        if (MoneyManager.Instance != null && pearlsCount > 0)
+        {
+            MoneyManager.Instance.AddSpiritFromGame(pearlsCount);
+        }
         ShowMessage("💀 5 Crabs pinched you! Game Over!", 10f);
     }
 
@@ -530,9 +536,16 @@ public class SeaGameManager : MonoBehaviour
             btnStyle.fontStyle = FontStyle.Bold;
 
             GUI.backgroundColor = new Color(0.2f, 0.8f, 0.3f, 1f);
-            if (GUI.Button(new Rect(cx - 130, cy + 35, 260, 55), "Play Again (R)", btnStyle))
+            if (GUI.Button(new Rect(cx - 130, cy + 30, 260, 50), "Play Again (R)", btnStyle))
             {
                 RestartGame();
+            }
+
+            GUI.backgroundColor = new Color(0.25f, 0.55f, 0.85f, 1f);
+            if (GUI.Button(new Rect(cx - 130, cy + 90, 260, 50), "Go to Home", btnStyle))
+            {
+                Time.timeScale = 1f;
+                SceneManager.LoadScene("worldNew");
             }
         }
     }

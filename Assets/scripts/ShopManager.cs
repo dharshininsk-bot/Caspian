@@ -32,6 +32,7 @@ public class ShopManager : MonoBehaviour
 
     [Header("Buyed Canvas UI")]
     public Image displayedItemImage;            // The UI Image component in Buyed canvas
+    public UnityEngine.UI.Button playButton;    // The Play button in the Buyed canvas (hide when no money)
 
     // Tracks the last item clicked/bought to determine which scene to load
     private string currentItemName = "";

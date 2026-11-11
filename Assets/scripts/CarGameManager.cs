@@ -124,6 +124,12 @@ public class GameManager : MonoBehaviour
 
         Debug.Log("GAME OVER!");
 
+        // Award spirit from final score (score * 1 per point)
+        if (MoneyManager.Instance != null && score > 0)
+        {
+            MoneyManager.Instance.AddSpiritFromGame(score);
+        }
+
         if (gameOverPanel != null)
         {
             gameOverPanel.SetActive(true);
@@ -140,5 +146,36 @@ public class GameManager : MonoBehaviour
         SceneManager.LoadScene(
             SceneManager.GetActiveScene().buildIndex
         );
+    }
+
+    public void GoHome()
+    {
+        Time.timeScale = 1f;
+        SceneManager.LoadScene("worldNew");
+    }
+
+    private void OnGUI()
+    {
+        if (isGameOver)
+        {
+            GUIStyle btnStyle = new GUIStyle(GUI.skin.button);
+            btnStyle.fontSize = 20;
+            btnStyle.fontStyle = FontStyle.Bold;
+
+            float cx = Screen.width / 2f;
+            float cy = Screen.height / 2f;
+
+            GUI.backgroundColor = new Color(0.2f, 0.8f, 0.3f, 1f);
+            if (GUI.Button(new Rect(cx - 120, cy + 40, 240, 48), "Play Again", btnStyle))
+            {
+                RestartGame();
+            }
+
+            GUI.backgroundColor = new Color(0.25f, 0.55f, 0.85f, 1f);
+            if (GUI.Button(new Rect(cx - 120, cy + 100, 240, 48), "Go to Home", btnStyle))
+            {
+                GoHome();
+            }
+        }
     }
 }

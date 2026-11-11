@@ -95,14 +95,14 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float[] decadeGameCosts = new float[] { 200f, 250f, 320f, 400f };
 
     [Header("Spirit Drain & Therapy")]
-    [Tooltip("Passive spirit drain rate per second from life stress (default 0.05 / sec = 30 spirit per decade).")]
-    [SerializeField] private float passiveSpiritDrainPerSecond = 0.05f;
+    [Tooltip("Passive spirit drain rate per second from life stress (default 0 / sec; spirit is drained by Job plays).")]
+    [SerializeField] private float passiveSpiritDrainPerSecond = 0f;
 
     [Tooltip("Cost to visit the therapist when mental health drops below threshold (default 100 AU).")]
     [SerializeField] private float therapistCost = 100f;
 
-    [Tooltip("Amount of Spirit restored by a therapy session (default 60).")]
-    [SerializeField] private float therapistRestoreAmount = 60f;
+    [Tooltip("Amount of Spirit restored by a therapy session (default 100 to fully recover).")]
+    [SerializeField] private float therapistRestoreAmount = 100f;
 
     [Header("Currency & Text Formatting")]
     [SerializeField] private string currencySymbol = "AU ";
@@ -131,6 +131,69 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private bool isLateForJob = false;
     [SerializeField] private bool isTherapistModalOpen = false;
     [SerializeField] private bool isLowFundsAlertOpen = false;
+    [SerializeField] private bool isGameOver = false;
+
+    // =========================================================================
+    // PERSISTENT BANK DATA STORAGE
+    // =========================================================================
+    [System.Serializable]
+    public class BankRecord
+    {
+        public int product; // 0 = FD, 1 = Loan, 2 = EmergencyFund
+        public float amount;
+        public int durationYears;
+        public float interestRate;
+        public float calculatedValue;
+        public string status;
+        public string timestamp;
+
+        public BankRecord() { }
+
+        public BankRecord(int prod, float amt, int tenure, float rate, float calcVal, string stat, string time = "Just Now")
+        {
+            product = prod;
+            amount = amt;
+            durationYears = tenure;
+            interestRate = rate;
+            calculatedValue = calcVal;
+            status = stat;
+            timestamp = time;
+        }
+    }
+
+    [Header("Persistent Bank Data")]
+    [SerializeField] private List<BankRecord> savedFdHistory = new List<BankRecord>();
+    [SerializeField] private List<BankRecord> savedLoanHistory = new List<BankRecord>();
+    [SerializeField] private List<BankRecord> savedEmergencyHistory = new List<BankRecord>();
+    [SerializeField] private float savedActiveFdAmount = 20000f;
+    [SerializeField] private float savedActiveLoanAmount = 100000f;
+    [SerializeField] private float savedActiveEmergencyAmount = 45000f;
+    [SerializeField] private int savedCreditScore = 780;
+    [SerializeField] private float savedNetWorth = 1000f;
+    [SerializeField] private bool hasSavedBankData = false;
+
+    public bool HasSavedBankData => hasSavedBankData;
+    public List<BankRecord> SavedFdHistory => savedFdHistory;
+    public List<BankRecord> SavedLoanHistory => savedLoanHistory;
+    public List<BankRecord> SavedEmergencyHistory => savedEmergencyHistory;
+    public float SavedActiveFdAmount => savedActiveFdAmount;
+    public float SavedActiveLoanAmount => savedActiveLoanAmount;
+    public float SavedActiveEmergencyAmount => savedActiveEmergencyAmount;
+    public int SavedCreditScore => savedCreditScore;
+    public float SavedNetWorth => savedNetWorth;
+
+    public void SaveBankData(List<BankRecord> fd, List<BankRecord> loans, List<BankRecord> emg, float activeFd, float activeLoan, float activeEmg, int credit, float netWorth)
+    {
+        savedFdHistory = new List<BankRecord>(fd);
+        savedLoanHistory = new List<BankRecord>(loans);
+        savedEmergencyHistory = new List<BankRecord>(emg);
+        savedActiveFdAmount = activeFd;
+        savedActiveLoanAmount = activeLoan;
+        savedActiveEmergencyAmount = activeEmg;
+        savedCreditScore = credit;
+        savedNetWorth = netWorth;
+        hasSavedBankData = true;
+    }
 
     // Active Bank Fixed Deposits
     [System.Serializable]
@@ -168,6 +231,7 @@ public class MoneyManager : MonoBehaviour
     public string CurrencySymbol => currencySymbol;
     public bool IsLateForJob => isLateForJob;
     public bool HasClockedInThisDecade => hasClockedInThisDecade;
+    public bool IsGameOver => isGameOver;
 
     // Audio & Procedural Sound Synthesizer
     private AudioSource audioSource;
@@ -200,6 +264,9 @@ public class MoneyManager : MonoBehaviour
     private GameObject retirementModal;
     private Image retirementBgImage;
     private TextMeshProUGUI retirementScoreText;
+
+    private GameObject gameOverModal;
+    private TextMeshProUGUI gameOverReasonText;
 
     // Sound cooldowns
     private float nextHeartbeatTime = 0f;
@@ -261,6 +328,8 @@ public class MoneyManager : MonoBehaviour
 
     private void Update()
     {
+        if (isGameOver) return;
+
         string activeScene = SceneManager.GetActiveScene().name;
         if (IsExcludedScene(activeScene))
         {
@@ -278,16 +347,16 @@ public class MoneyManager : MonoBehaviour
         decadeTimer -= Time.deltaTime;
 
         // 2. Passive Spirit Drain (Life stress)
-        if (currentSpirit > 0f)
+        if (passiveSpiritDrainPerSecond > 0f && currentSpirit > 0f)
         {
             currentSpirit = Mathf.Max(0f, currentSpirit - (passiveSpiritDrainPerSecond * Time.deltaTime));
             OnSpiritChanged?.Invoke(currentSpirit);
         }
 
         // 3. Mental Health Threshold (< 20) Check
-        if (currentSpirit < thresholdSpirit && !isTherapistModalOpen)
+        if (currentSpirit < thresholdSpirit && !isTherapistModalOpen && !isGameOver)
         {
-            TriggerTherapistModal();
+            CheckSpiritAndTherapistCondition();
         }
 
         // 4. Low Funds Threshold (< 50 AU) Check
@@ -311,6 +380,8 @@ public class MoneyManager : MonoBehaviour
 
     public void ResetLifeStats()
     {
+        isGameOver = false;
+        Time.timeScale = 1f;
         currentMoney = startingMoney;
         currentSpirit = startingSpirit;
         currentAge = startingAge;
@@ -391,13 +462,19 @@ public class MoneyManager : MonoBehaviour
         RefreshSceneMoneyUI();
     }
 
+    // Spirit cost per decade for job plays (scales up each decade to make survival harder)
+    [Header("Spirit Costs Per Decade")]
+    [Tooltip("Spirit drained each time the player does a Job play, per decade (50, 75, 100, 125).")]
+    [SerializeField] private float[] decadeJobSpiritCosts = new float[] { 50f, 75f, 100f, 125f };
+
     public void AddSpirit(float amount)
     {
         if (amount <= 0f) return;
 
-        currentSpirit = Mathf.Clamp(currentSpirit + amount, 0f, 100f);
+        // Spirit has NO upper cap — starts at 100, can grow beyond 100 from mini-games
+        currentSpirit = Mathf.Max(0f, currentSpirit + amount);
         PlayProceduralSound(SoundType.Chime);
-        Debug.Log($"[MoneyManager] Restored Spirit +{amount:F0}%. Current Spirit: {currentSpirit:F0}%");
+        Debug.Log($"[MoneyManager] Restored Spirit +{amount:F0}. Current Spirit: {currentSpirit:F0}");
 
         OnSpiritChanged?.Invoke(currentSpirit);
         RefreshSceneMoneyUI();
@@ -407,9 +484,76 @@ public class MoneyManager : MonoBehaviour
     {
         if (amount <= 0f) return;
 
-        currentSpirit = Mathf.Clamp(currentSpirit - amount, 0f, 100f);
+        currentSpirit = Mathf.Max(0f, currentSpirit - amount);
         OnSpiritChanged?.Invoke(currentSpirit);
         RefreshSceneMoneyUI();
+
+        if (currentSpirit < thresholdSpirit && !isGameOver)
+        {
+            CheckSpiritAndTherapistCondition();
+        }
+    }
+
+    /// <summary>
+    /// Called when Caspian does a job play. Drains spirit by the decade-scaled cost (50/75/100/125).
+    /// If spirit drops below 20 and they can't afford therapist, Game Over.
+    /// </summary>
+    public void DrainSpiritForJob()
+    {
+        int idx = Mathf.Clamp(currentDecadeIndex, 0, decadeJobSpiritCosts.Length - 1);
+        float cost = decadeJobSpiritCosts[idx];
+        DrainSpirit(cost);
+        Debug.Log($"[MoneyManager] Job play drained {cost:F0} spirit (Decade {currentDecadeIndex + 1}). Current Spirit: {currentSpirit:F0}");
+    }
+
+    /// <summary>
+    /// Called when a mini-game ends. Each score point adds 1 spirit (no upper limit).
+    /// Applicable to: Platformer (apples), Sea (pearls), CarGame (score).
+    /// </summary>
+    public void AddSpiritFromGame(int score)
+    {
+        if (score <= 0) return;
+        float spiritGained = score * 1f;
+        AddSpirit(spiritGained);
+        Debug.Log($"[MoneyManager] Gained +{spiritGained:F0} Spirit from mini-game score {score}. Current Spirit: {currentSpirit:F0}");
+    }
+
+    /// <summary>
+    /// Legacy alias kept for compatibility — use DrainSpiritForJob() instead.
+    /// </summary>
+    public void RecordJobPlay()
+    {
+        DrainSpiritForJob();
+    }
+
+    /// <summary>
+    /// Legacy alias kept for compatibility — use AddSpiritFromGame() instead.
+    /// </summary>
+    public void AddSpiritForGamePoints(int points)
+    {
+        AddSpiritFromGame(points);
+    }
+
+    /// <summary>
+    /// Verifies if spirit is below threshold (< 20) and whether therapist can be availed.
+    /// If therapist cannot be availed (money < therapistCost), triggers Game Over immediately.
+    /// </summary>
+    public void CheckSpiritAndTherapistCondition()
+    {
+        if (isGameOver) return;
+
+        if (currentSpirit < thresholdSpirit)
+        {
+            // If less than 20 and cannot avail therapist (cost is 100 AU) -> Game Over!
+            if (currentMoney < therapistCost)
+            {
+                TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% (below critical 20%) and you only have {FormatMoney(currentMoney)} (need {FormatMoney(therapistCost)} to avail a therapist).");
+            }
+            else
+            {
+                TriggerTherapistModal();
+            }
+        }
     }
 
     public void SetSpirit(float amount)
@@ -747,7 +891,7 @@ public class MoneyManager : MonoBehaviour
         if (currentMoney >= therapistCost)
         {
             currentMoney -= therapistCost;
-            currentSpirit = Mathf.Clamp(currentSpirit + therapistRestoreAmount, 0f, 100f);
+            currentSpirit = 100f; // Fully restore spirit
             therapistVisits++;
 
             PlayProceduralSound(SoundType.Chime);
@@ -763,10 +907,10 @@ public class MoneyManager : MonoBehaviour
         else
         {
             PlayProceduralSound(SoundType.ErrorBuzzer);
-            if (therapistBodyText != null)
-            {
-                therapistBodyText.text += $"\n\n<color=#FF1744><b>❌ Insufficient Funds! You need {FormatMoney(therapistCost)} (You only have {FormatMoney(currentMoney)}). Visit Bank to take a loan!</b></color>";
-            }
+            isTherapistModalOpen = false;
+            if (therapistModal != null) therapistModal.SetActive(false);
+
+            TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% (below critical 20%) and you could not afford the therapist (Cost: {FormatMoney(therapistCost)}, Balance: {FormatMoney(currentMoney)}). Game Over!");
         }
     }
 
@@ -774,6 +918,45 @@ public class MoneyManager : MonoBehaviour
     {
         isTherapistModalOpen = false;
         if (therapistModal != null) therapistModal.SetActive(false);
+
+        // If less than 20 and refuses/cannot avail therapist -> Game Over
+        if (currentSpirit < thresholdSpirit)
+        {
+            TriggerGameOverModal($"You dismissed the therapist while Spirit was at {currentSpirit:F0}% (below 20%). Caspian collapsed from complete burnout!");
+        }
+    }
+
+    public void TriggerGameOverModal(string reason)
+    {
+        isGameOver = true;
+        isDecadeRunning = false;
+        CloseAllModals();
+
+        if (gameOverModal != null)
+        {
+            gameOverModal.SetActive(true);
+            if (gameOverReasonText != null)
+            {
+                gameOverReasonText.text =
+                    $"<size=170%><color=#FF1744><b>💀 GAME OVER 💀</b></color></size>\n\n" +
+                    $"<size=125%><color=#FFE082><b>MENTAL HEALTH BREAKDOWN</b></color></size>\n\n" +
+                    $"<color=#E0E0E0>{reason}</color>\n\n" +
+                    $"<b>Final Life Status:</b>\n" +
+                    $"• Spirit: <color=#FF1744><b>{currentSpirit:F0}%</b></color> (Threshold: 20%)\n" +
+                    $"• Bank Balance: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
+                    $"• Age: <b>{currentAge} Years Old</b> (Decade {currentDecadeIndex + 1}/{totalDecades})";
+            }
+        }
+
+        PlayProceduralSound(SoundType.ErrorBuzzer);
+        Time.timeScale = 0f;
+    }
+
+    public void RestartLifeSimulation()
+    {
+        Time.timeScale = 1f;
+        ResetLifeStats();
+        SceneManager.LoadScene("worldNew");
     }
 
     public void TriggerLowFundsAlert()
@@ -807,6 +990,7 @@ public class MoneyManager : MonoBehaviour
         if (lowFundsBanner != null) lowFundsBanner.SetActive(false);
         if (decadeTransitionModal != null) decadeTransitionModal.SetActive(false);
         if (retirementModal != null) retirementModal.SetActive(false);
+        if (gameOverModal != null) gameOverModal.SetActive(false);
 
         isTherapistModalOpen = false;
         isLowFundsAlertOpen = false;
@@ -1171,48 +1355,60 @@ public class MoneyManager : MonoBehaviour
     }
 
     private void BuildDecadeTransitionModal(Transform parent)
+{
+    decadeTransitionModal = new GameObject("DecadeTransition_Modal");
+    decadeTransitionModal.transform.SetParent(parent, false);
+    RectTransform dtRect = decadeTransitionModal.AddComponent<RectTransform>();
+    dtRect.anchorMin = Vector2.zero;
+    dtRect.anchorMax = Vector2.one;
+    dtRect.offsetMin = Vector2.zero;
+    dtRect.offsetMax = Vector2.zero;
+
+    // Semi-transparent dark backdrop
+    Image backdrop = decadeTransitionModal.AddComponent<Image>();
+    backdrop.color = new Color(0f, 0f, 0f, 0.85f);
+
+    // Main Modal Box
+    GameObject box = new GameObject("DecadeBox");
+    box.transform.SetParent(decadeTransitionModal.transform, false);
+    RectTransform boxRect = box.AddComponent<RectTransform>();
+    boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+    boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+    boxRect.pivot = new Vector2(0.5f, 0.5f);
+    boxRect.sizeDelta = new Vector2(760, 500);
+
+    decadeTransitionBgImage = box.AddComponent<Image>();
+    decadeTransitionBgImage.color = new Color(0.10f, 0.12f, 0.16f, 1f);
+
+    // Text Area (Leaving space at the bottom for the button)
+    GameObject textGO = new GameObject("DecadeText");
+    textGO.transform.SetParent(box.transform, false);
+    RectTransform textRect = textGO.AddComponent<RectTransform>();
+    textRect.anchorMin = new Vector2(0f, 0.25f); // Leaves bottom 25% clear for the button
+    textRect.anchorMax = new Vector2(1f, 1f);
+    textRect.offsetMin = new Vector2(40, 20);
+    textRect.offsetMax = new Vector2(-40, -30);
+
+    decadeTransitionText = textGO.AddComponent<TextMeshProUGUI>();
+    decadeTransitionText.fontSize = 18;
+    decadeTransitionText.alignment = TextAlignmentOptions.Center;
+    decadeTransitionText.enableWordWrapping = true;
+
+    // Create the button using your method
+    Button nextDecadeBtn = CreateButton(box.transform, "Begin Next Decade (10 Mins)", new Color(0.15f, 0.65f, 0.35f), BeginNextDecade);
+    
+    // Position the button nicely at the bottom center of the box
+    RectTransform btnRect = nextDecadeBtn.GetComponent<RectTransform>();
+    if (btnRect != null)
     {
-        decadeTransitionModal = new GameObject("DecadeTransition_Modal");
-        decadeTransitionModal.transform.SetParent(parent, false);
-        RectTransform dtRect = decadeTransitionModal.AddComponent<RectTransform>();
-        dtRect.anchorMin = Vector2.zero;
-        dtRect.anchorMax = Vector2.one;
-
-        Image backdrop = decadeTransitionModal.AddComponent<Image>();
-        backdrop.color = new Color(0f, 0f, 0f, 0.88f);
-
-        GameObject box = new GameObject("DecadeBox");
-        box.transform.SetParent(decadeTransitionModal.transform, false);
-        RectTransform boxRect = box.AddComponent<RectTransform>();
-        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
-        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
-        boxRect.pivot = new Vector2(0.5f, 0.5f);
-        boxRect.sizeDelta = new Vector2(740, 480);
-
-        decadeTransitionBgImage = box.AddComponent<Image>();
-        decadeTransitionBgImage.color = new Color(0.10f, 0.12f, 0.16f, 1f);
-
-        GameObject textGO = new GameObject("DecadeText");
-        textGO.transform.SetParent(box.transform, false);
-        RectTransform textRect = textGO.AddComponent<RectTransform>();
-        textRect.anchorMin = new Vector2(0f, 0.2f);
-        textRect.anchorMax = new Vector2(1f, 1f);
-        textRect.offsetMin = new Vector2(30, 10);
-        textRect.offsetMax = new Vector2(-30, -20);
-        decadeTransitionText = textGO.AddComponent<TextMeshProUGUI>();
-        decadeTransitionText.fontSize = 18;
-        decadeTransitionText.alignment = TextAlignmentOptions.Center;
-
-        GameObject btnGO = new GameObject("NextDecadeButton");
-        btnGO.transform.SetParent(box.transform, false);
-        RectTransform btnRect = btnGO.AddComponent<RectTransform>();
-        btnRect.anchorMin = new Vector2(0.25f, 0.04f);
+        btnRect.anchorMin = new Vector2(0.25f, 0.06f);
         btnRect.anchorMax = new Vector2(0.75f, 0.18f);
-
-        CreateButton(box.transform, "Begin Next Decade (10 Mins)", new Color(0.15f, 0.65f, 0.35f), BeginNextDecade);
-
-        decadeTransitionModal.SetActive(false);
+        btnRect.offsetMin = Vector2.zero;
+        btnRect.offsetMax = Vector2.zero;
     }
+
+    decadeTransitionModal.SetActive(false);
+}
 
     private void BuildRetirementModal(Transform parent)
     {

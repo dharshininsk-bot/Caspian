@@ -7,6 +7,11 @@ TagManager:
   - Car
   - Shop
   - Bank
+  - Spike
+  - Apple
+  - Ground
+  - Heart
+  - Coin
   layers:
   - Default
   - TransparentFX

@@ -9,23 +9,8 @@ using TMPro;
 
 /// <summary>
 /// Central Life, Economy & Decade Cycle Manager for Caspian.
-/// 
-/// Key Mechanics Implemented:
-/// 1. Economy & Vitals: Start AU = 100, Start Spirit = 100, Start Age = 25.
-/// 2. Thresholds: AU Threshold = 50 (triggers Bank Loan Alert), Spirit Threshold = 20 (triggers Therapist Modal for 100 AU).
-/// 3. 10-Minute Decade Cycle: 600s per decade. Total 4 decades (Age 25 -> 35 -> 45 -> 55 -> 65 Retirement).
-/// 4. First-Minute Job Clock-In: 60s urgent timer. Clocking in on time gives full 150 AU salary; late arrival incurs -50 AU penalty.
-/// 5. Career & Inflation Progression:
-///    - Decade 1 (Age 25-35): Salary = 150 AU, Game Cost = 200 AU.
-///    - Decade 2 (Age 35-45): Salary = 320 AU (+170), Game Cost = 250 AU.
-///    - Decade 3 (Age 45-55): Salary = 500 AU (+180), Game Cost = 320 AU.
-///    - Decade 4 (Age 55-65): Salary = 700 AU (+200), Game Cost = 400 AU.
-/// 6. Bank Investments (10, 20, 30 Years): Tracked centrally. Matured principal + interest is paid out when decades pass.
-/// 7. 10 Years Pass Screen: Highlights investment payouts, promotions, and economic inflation.
-/// 8. Retirement & Settlement: Calculated at Age 65 based on Wealth, Mental Wellbeing, Investment Acumen, and Work Ethic.
-/// 9. Thrill & Urgency: Red pulsing text, position jitters when time < 30s, and procedural sound synthesizer.
-/// 10. Modular Customization: Every panel has Sprite slots in the Inspector for easy user canvas image replacement.
-/// 11. Strictly Excludes: Sea, Platformer, and Intro scenes (HUD/Timer is hidden and disabled in Intro alone; no money/spirit required in Sea/Platformer).
+/// Includes integrated Loan Management system (10, 20, 30 Year terms mapped to 1, 2, 3 cycles,
+/// installments, cycle start warnings, left/right notification timers, credit score penalties, and defaults).
 /// </summary>
 [DisallowMultipleComponent]
 public class MoneyManager : MonoBehaviour
@@ -63,6 +48,9 @@ public class MoneyManager : MonoBehaviour
     [Tooltip("Starting age in years (default 25 yrs).")]
     [SerializeField] private int startingAge = 25;
 
+    [Tooltip("Starting credit score (default 780).")]
+    [SerializeField] private int startingCreditScore = 780;
+
     [Header("Warning Thresholds")]
     [Tooltip("Money threshold in AU. Below this, prompts player to avail bank loan (default 50 AU).")]
     [SerializeField] private float thresholdMoney = 50f;
@@ -71,10 +59,10 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float thresholdSpirit = 20f;
 
     [Header("Decade Cycles & Timers")]
-    [Tooltip("Duration of each decade in seconds (default 600s = 10 minutes).")]
+    [Tooltip("Duration of each decade in seconds (default 180s = 3 minutes).")]
     [SerializeField] public float cycleDurationSeconds = 180f;
 
-    [Tooltip("Window in seconds at the start of each decade to clock in to Job (default 60s).")]
+    [Tooltip("Window in seconds at the start of each decade to clock in to Job (default 20s).")]
     [SerializeField] private float firstMinuteJobWindowSeconds = 20f;
 
     [Tooltip("Total number of 10-year decades before retirement (default 4 decades = Age 65).")]
@@ -84,37 +72,24 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private int yearsPerDecade = 10;
 
     [Header("Salary Progression (Per Decade)")]
-    [Tooltip("Base salary earned at Job for each decade (Decade 1 = 150 AU, Decade 2 = 320 AU [+170], etc.).")]
     [SerializeField] private float[] decadeSalaries = new float[] { 150f, 320f, 500f, 700f };
-
-    [Tooltip("Penalty deducted from salary if player clocks in late to Job (Decade 1 = 50 AU).")]
     [SerializeField] private float[] decadeLatePenalties = new float[] { 50f, 75f, 100f, 150f };
 
     [Header("Shop & Inflation (Per Decade)")]
-    [Tooltip("Cost of games/entertainment in Shop per decade (Decade 1 = 200 AU, Decade 2 = 250 AU [inflation], etc.).")]
     [SerializeField] private float[] decadeGameCosts = new float[] { 200f, 250f, 320f, 400f };
 
     [Header("Spirit Drain & Therapy")]
-    [Tooltip("Passive spirit drain rate per second from life stress (default 0 / sec; spirit is drained by Job plays).")]
     [SerializeField] private float passiveSpiritDrainPerSecond = 0f;
-
-    [Tooltip("Cost to visit the therapist when mental health drops below threshold (default 100 AU).")]
     [SerializeField] private float therapistCost = 100f;
-
-    [Tooltip("Amount of Spirit restored by a therapy session (default 100 to fully recover).")]
     [SerializeField] private float therapistRestoreAmount = 300f;
 
     [Header("Currency & Text Formatting")]
     [SerializeField] private string currencySymbol = "AU ";
 
     [Header("Customizable UI Images (Optional Replacement Sprites)")]
-    [Tooltip("Optional custom background sprite for the Therapist modal.")]
     public Sprite customTherapistPopupSprite;
-    [Tooltip("Optional custom background sprite for the 10-Years-Pass screen.")]
     public Sprite customDecadeTransitionSprite;
-    [Tooltip("Optional custom background sprite for the Retirement Settlement screen.")]
     public Sprite customRetirementSprite;
-    [Tooltip("Optional custom background sprite for the Low-Funds Loan alert.")]
     public Sprite customLowFundsSprite;
 
     // =========================================================================
@@ -124,8 +99,9 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float currentMoney = 100f;
     [SerializeField] private float currentSpirit = 100f;
     [SerializeField] private int currentAge = 25;
-    [SerializeField] private int currentDecadeIndex = 0; // 0 = Decade 1 (Age 25-35)
-    [SerializeField] private float decadeTimer = 600f;
+    [SerializeField] private int currentCreditScore = 780;
+    [SerializeField] private int currentDecadeIndex = 0;
+    [SerializeField] private float decadeTimer = 180f;
     [SerializeField] private bool isDecadeRunning = true;
     [SerializeField] private bool hasClockedInThisDecade = false;
     [SerializeField] private bool isLateForJob = false;
@@ -134,22 +110,55 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private bool isGameOver = false;
 
     // =========================================================================
-    // PERSISTENT BANK DATA STORAGE
+    // LOAN SYSTEM STATE
+    // =========================================================================
+    [Header("Active Loan State")]
+    [SerializeField] private bool hasActiveLoan = false;
+    [SerializeField] private float activeLoanPrincipal = 0f;
+    [SerializeField] private float activeLoanTotalAmount = 0f;
+    [SerializeField] private float activeLoanRemainingBalance = 0f;
+    [SerializeField] private int loanTotalCycles = 0; // 1 for 10yr, 2 for 20yr, 3 for 30yr
+    [SerializeField] private int loanCyclesRemaining = 0;
+    [SerializeField] private float currentInstallmentAmount = 0f;
+    [SerializeField] private bool hasPaidInstallmentThisCycle = false;
+    [SerializeField] private bool isPermanentlyBarredFromLoans = false;
+
+    // Loan Notification & Dismissal Timers
+    private bool isLoanNotificationDismissed = false;
+    private float loanDismissTimer = 0f;
+    private bool isLoanReminderOnRight = false;
+    private float loanRightReminderTimer = 0f;
+
+    // Public Getters for Loan & Credit
+    public bool HasActiveLoan => hasActiveLoan;
+    public int CurrentCreditScore => currentCreditScore;
+    public bool IsPermanentlyBarredFromLoans => isPermanentlyBarredFromLoans || currentCreditScore < 50;
+    public bool CanTakeLoan => !IsPermanentlyBarredFromLoans && !hasActiveLoan;
+    public float ActiveLoanPrincipal => activeLoanPrincipal;
+    public float ActiveLoanRemainingBalance => activeLoanRemainingBalance;
+    public float CurrentInstallmentAmount => currentInstallmentAmount;
+    public int LoanCyclesRemaining => loanCyclesRemaining;
+    public int LoanTotalCycles => loanTotalCycles;
+    public bool HasPaidInstallmentThisCycle => hasPaidInstallmentThisCycle;
+
+    // =========================================================================
+    // PERSISTENT BANK DATA STORAGE (Synced with BankManager)
     // =========================================================================
     [System.Serializable]
     public class BankRecord
     {
-        public int product; // 0 = FD, 1 = Loan, 2 = EmergencyFund
+        public int product;
         public float amount;
         public int durationYears;
         public float interestRate;
         public float calculatedValue;
         public string status;
+        public string details;
         public string timestamp;
 
         public BankRecord() { }
 
-        public BankRecord(int prod, float amt, int tenure, float rate, float calcVal, string stat, string time = "Just Now")
+        public BankRecord(int prod, float amt, int tenure, float rate, float calcVal, string stat, string det = "", string time = "Just Now")
         {
             product = prod;
             amount = amt;
@@ -157,6 +166,7 @@ public class MoneyManager : MonoBehaviour
             interestRate = rate;
             calculatedValue = calcVal;
             status = stat;
+            details = det;
             timestamp = time;
         }
     }
@@ -165,11 +175,8 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private List<BankRecord> savedFdHistory = new List<BankRecord>();
     [SerializeField] private List<BankRecord> savedLoanHistory = new List<BankRecord>();
     [SerializeField] private List<BankRecord> savedEmergencyHistory = new List<BankRecord>();
-    [SerializeField] private float savedActiveFdAmount = 20000f;
-    [SerializeField] private float savedActiveLoanAmount = 100000f;
-    [SerializeField] private float savedActiveEmergencyAmount = 45000f;
-    [SerializeField] private int savedCreditScore = 780;
-    [SerializeField] private float savedNetWorth = 1000f;
+    [SerializeField] private float savedActiveFdAmount = 0f;
+    [SerializeField] private float savedActiveEmergencyAmount = 0f;
     [SerializeField] private bool hasSavedBankData = false;
 
     public bool HasSavedBankData => hasSavedBankData;
@@ -177,22 +184,28 @@ public class MoneyManager : MonoBehaviour
     public List<BankRecord> SavedLoanHistory => savedLoanHistory;
     public List<BankRecord> SavedEmergencyHistory => savedEmergencyHistory;
     public float SavedActiveFdAmount => savedActiveFdAmount;
-    public float SavedActiveLoanAmount => savedActiveLoanAmount;
     public float SavedActiveEmergencyAmount => savedActiveEmergencyAmount;
-    public int SavedCreditScore => savedCreditScore;
-    public float SavedNetWorth => savedNetWorth;
 
-    public void SaveBankData(List<BankRecord> fd, List<BankRecord> loans, List<BankRecord> emg, float activeFd, float activeLoan, float activeEmg, int credit, float netWorth)
+    public void SaveBankState(
+        List<BankRecord> fdHist,
+        List<BankRecord> loanHist,
+        List<BankRecord> emgHist,
+        float activeFd,
+        float activeEmg)
     {
-        savedFdHistory = new List<BankRecord>(fd);
-        savedLoanHistory = new List<BankRecord>(loans);
-        savedEmergencyHistory = new List<BankRecord>(emg);
+        savedFdHistory = new List<BankRecord>(fdHist);
+        savedLoanHistory = new List<BankRecord>(loanHist);
+        savedEmergencyHistory = new List<BankRecord>(emgHist);
         savedActiveFdAmount = activeFd;
-        savedActiveLoanAmount = activeLoan;
         savedActiveEmergencyAmount = activeEmg;
-        savedCreditScore = credit;
-        savedNetWorth = netWorth;
         hasSavedBankData = true;
+    }
+
+    public void AppendLoanHistoryRecord(BankRecord record)
+    {
+        savedLoanHistory.Insert(0, record);
+        hasSavedBankData = true;
+        OnLoanStateUpdated?.Invoke();
     }
 
     // Active Bank Fixed Deposits
@@ -222,6 +235,8 @@ public class MoneyManager : MonoBehaviour
     public static event Action<float> OnSpiritChanged;
     public static event Action<int> OnAgeChanged;
     public static event Action<int> OnDecadeChanged;
+    public static event Action<int> OnCreditScoreChanged;
+    public static event Action OnLoanStateUpdated;
 
     public float CurrentMoney => currentMoney;
     public float CurrentSpirit => currentSpirit;
@@ -246,9 +261,18 @@ public class MoneyManager : MonoBehaviour
     private RectTransform timerTransform;
     private Vector2 timerBaseAnchoredPos;
 
-    // Popups
+    // Popups & Banners
     private GameObject jobPromptBanner;
     private TextMeshProUGUI jobPromptText;
+
+    private GameObject loanBannerLeft;
+    private TextMeshProUGUI loanBannerLeftText;
+
+    private GameObject loanBannerRight;
+    private TextMeshProUGUI loanBannerRightText;
+
+    private GameObject cycleStartLoanWarningModal;
+    private TextMeshProUGUI cycleStartLoanWarningText;
 
     private GameObject therapistModal;
     private Image therapistBgImage;
@@ -351,7 +375,6 @@ public class MoneyManager : MonoBehaviour
         if (hudContainer != null && !hudContainer.activeSelf)
             hudContainer.SetActive(true);
 
-        // Timer is disabled in Intro scene alone
         if (IsIntroScene(activeScene))
         {
             if (timerTransform != null && timerTransform.gameObject.activeSelf)
@@ -369,7 +392,7 @@ public class MoneyManager : MonoBehaviour
         // 1. Decade Countdown Timer
         decadeTimer -= Time.deltaTime;
 
-        // 2. Passive Spirit Drain (Life stress)
+        // 2. Passive Spirit Drain
         if (passiveSpiritDrainPerSecond > 0f && currentSpirit > 0f)
         {
             currentSpirit = Mathf.Max(0f, currentSpirit - (passiveSpiritDrainPerSecond * Time.deltaTime));
@@ -388,13 +411,16 @@ public class MoneyManager : MonoBehaviour
             TriggerLowFundsAlert();
         }
 
-        // 5. Job Clock-In Prompt (First minute window)
+        // 5. Job Clock-In Prompt
         UpdateJobClockInLogic();
 
-        // 6. UI Update & Tension Jitters
+        // 6. Loan Notification & Dismissal Timer Logic
+        UpdateLoanNotificationLogic();
+
+        // 7. UI Update & Tension Jitters
         UpdateHUDVisuals();
 
-        // 7. Decade Completion (10 minutes up)
+        // 8. Decade Completion
         if (decadeTimer <= 0f)
         {
             EndCurrentDecade();
@@ -408,6 +434,7 @@ public class MoneyManager : MonoBehaviour
         currentMoney = startingMoney;
         currentSpirit = startingSpirit;
         currentAge = startingAge;
+        currentCreditScore = startingCreditScore;
         currentDecadeIndex = 0;
         decadeTimer = cycleDurationSeconds;
         isDecadeRunning = true;
@@ -415,6 +442,30 @@ public class MoneyManager : MonoBehaviour
         isLateForJob = false;
         isTherapistModalOpen = false;
         isLowFundsAlertOpen = false;
+
+        // Reset Loan State
+        hasActiveLoan = false;
+        activeLoanPrincipal = 0f;
+        activeLoanTotalAmount = 0f;
+        activeLoanRemainingBalance = 0f;
+        loanTotalCycles = 0;
+        loanCyclesRemaining = 0;
+        currentInstallmentAmount = 0f;
+        hasPaidInstallmentThisCycle = false;
+        isPermanentlyBarredFromLoans = (currentCreditScore < 50);
+
+        isLoanNotificationDismissed = false;
+        loanDismissTimer = 0f;
+        isLoanReminderOnRight = false;
+        loanRightReminderTimer = 0f;
+
+        // Reset Bank History
+        savedFdHistory.Clear();
+        savedLoanHistory.Clear();
+        savedEmergencyHistory.Clear();
+        savedActiveFdAmount = 0f;
+        savedActiveEmergencyAmount = 0f;
+        hasSavedBankData = false;
 
         activeInvestments.Clear();
         totalLifetimeEarnings = 0f;
@@ -428,6 +479,8 @@ public class MoneyManager : MonoBehaviour
         OnSpiritChanged?.Invoke(currentSpirit);
         OnAgeChanged?.Invoke(currentAge);
         OnDecadeChanged?.Invoke(currentDecadeIndex);
+        OnCreditScoreChanged?.Invoke(currentCreditScore);
+        OnLoanStateUpdated?.Invoke();
 
         CloseAllModals();
         RefreshSceneMoneyUI();
@@ -485,20 +538,14 @@ public class MoneyManager : MonoBehaviour
         RefreshSceneMoneyUI();
     }
 
-    // Spirit cost per decade for job plays (scales up each decade to make survival harder)
     [Header("Spirit Costs Per Decade")]
-    [Tooltip("Spirit drained each time the player does a Job play, per decade (50, 75, 100, 125).")]
     [SerializeField] private float[] decadeJobSpiritCosts = new float[] { 50f, 75f, 100f, 125f };
 
     public void AddSpirit(float amount)
     {
         if (amount <= 0f) return;
-
-        // Spirit has NO upper cap — starts at 100, can grow beyond 100 from mini-games
         currentSpirit = Mathf.Max(0f, currentSpirit + amount);
         PlayProceduralSound(SoundType.Chime);
-        Debug.Log($"[MoneyManager] Restored Spirit +{amount:F0}. Current Spirit: {currentSpirit:F0}");
-
         OnSpiritChanged?.Invoke(currentSpirit);
         RefreshSceneMoneyUI();
     }
@@ -506,7 +553,6 @@ public class MoneyManager : MonoBehaviour
     public void DrainSpirit(float amount)
     {
         if (amount <= 0f) return;
-
         currentSpirit = Mathf.Max(0f, currentSpirit - amount);
         OnSpiritChanged?.Invoke(currentSpirit);
         RefreshSceneMoneyUI();
@@ -517,73 +563,37 @@ public class MoneyManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Called when Caspian does a job play. Drains spirit by the decade-scaled cost (50/75/100/125).
-    /// If spirit drops below 20 and they can't afford therapist, Game Over.
-    /// </summary>
     public void DrainSpiritForJob()
     {
         int idx = Mathf.Clamp(currentDecadeIndex, 0, decadeJobSpiritCosts.Length - 1);
         float cost = decadeJobSpiritCosts[idx];
         DrainSpirit(cost);
-        Debug.Log($"[MoneyManager] Job play drained {cost:F0} spirit (Decade {currentDecadeIndex + 1}). Current Spirit: {currentSpirit:F0}");
     }
 
-    /// <summary>
-    /// Called when a mini-game ends. Each score point adds 1 spirit (no upper limit).
-    /// Applicable to: Platformer (apples), Sea (pearls), CarGame (hearts + coins).
-    /// </summary>
     public void AddSpiritFromGame(int score)
     {
         if (score <= 0) return;
-        float spiritGained = score * 1f;
-        AddSpirit(spiritGained);
-        Debug.Log($"[MoneyManager] Gained +{spiritGained:F0} Spirit from mini-game score {score}. Current Spirit: {currentSpirit:F0}");
+        AddSpirit(score * 1f);
     }
 
-    /// <summary>
-    /// Legacy alias kept for compatibility — use DrainSpiritForJob() instead.
-    /// </summary>
-    public void RecordJobPlay()
-    {
-        DrainSpiritForJob();
-    }
+    public void RecordJobPlay() => DrainSpiritForJob();
+    public void AddSpiritForGamePoints(int points) => AddSpiritFromGame(points);
 
-    /// <summary>
-    /// Legacy alias kept for compatibility — use AddSpiritFromGame() instead.
-    /// </summary>
-    public void AddSpiritForGamePoints(int points)
-    {
-        AddSpiritFromGame(points);
-    }
-
-    /// <summary>
-    /// Verifies if spirit is below threshold (< 20) and whether therapist can be availed.
-    /// If therapist cannot be availed (money < therapistCost), triggers Game Over immediately.
-    /// </summary>
     public void CheckSpiritAndTherapistCondition()
     {
         if (isGameOver) return;
 
         if (currentSpirit < thresholdSpirit)
         {
-            // If less than 20 and cannot avail therapist (cost is 100 AU) -> Game Over!
             if (currentMoney < therapistCost)
             {
-                TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% (below critical 20%) and you only have {FormatMoney(currentMoney)} (need {FormatMoney(therapistCost)} to avail a therapist).");
+                TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% (below critical 20%) and you only have {FormatMoney(currentMoney)} (need {FormatMoney(therapistCost)} for therapist).");
             }
             else
             {
                 TriggerTherapistModal();
             }
         }
-    }
-
-    public void SetSpirit(float amount)
-    {
-        currentSpirit = Mathf.Clamp(amount, 0f, 100f);
-        OnSpiritChanged?.Invoke(currentSpirit);
-        RefreshSceneMoneyUI();
     }
 
     public float GetCurrentDecadeSalary()
@@ -610,6 +620,252 @@ public class MoneyManager : MonoBehaviour
     }
 
     // =========================================================================
+    // LOAN MANAGEMENT API & SYSTEM LOGIC
+    // =========================================================================
+
+    /// <summary>
+    /// Registers a new loan from BankManager with 10, 20, or 30 year repayment tenure.
+    /// Maps tenure to cycles: 10 yrs = 1 cycle, 20 yrs = 2 cycles, 30 yrs = 3 cycles.
+    /// </summary>
+    public bool RegisterLoan(float principalAmount, int tenureYears, float totalRepaymentAmount)
+    {
+        if (IsPermanentlyBarredFromLoans)
+        {
+            Debug.LogWarning("[MoneyManager] Player is permanently barred from loans due to credit score < 50!");
+            return false;
+        }
+
+        if (hasActiveLoan)
+        {
+            Debug.LogWarning("[MoneyManager] Cannot take a new loan while another loan is active!");
+            return false;
+        }
+
+        hasActiveLoan = true;
+        activeLoanPrincipal = principalAmount;
+        activeLoanTotalAmount = totalRepaymentAmount;
+        activeLoanRemainingBalance = totalRepaymentAmount;
+
+        // Map tenure years to cycles: 10 yrs -> 1 cycle, 20 yrs -> 2 cycles, 30 yrs -> 3 cycles
+        if (tenureYears <= 10) loanTotalCycles = 1;
+        else if (tenureYears <= 20) loanTotalCycles = 2;
+        else loanTotalCycles = 3;
+
+        loanCyclesRemaining = loanTotalCycles;
+        currentInstallmentAmount = totalRepaymentAmount / loanTotalCycles;
+        hasPaidInstallmentThisCycle = false;
+
+        // Reset notification timers so prompt appears immediately on the left side
+        isLoanNotificationDismissed = false;
+        loanDismissTimer = 0f;
+        isLoanReminderOnRight = false;
+        loanRightReminderTimer = 0f;
+
+        OnLoanStateUpdated?.Invoke();
+        Debug.Log($"[MoneyManager] Registered Loan: Principal {FormatMoney(principalAmount)}, Total Repay {FormatMoney(totalRepaymentAmount)}, Tenure {tenureYears} yrs ({loanTotalCycles} cycles). Installment per cycle: {FormatMoney(currentInstallmentAmount)}");
+        return true;
+    }
+
+    public void ModifyCreditScore(int amount, string reason = "")
+    {
+        currentCreditScore = Mathf.Clamp(currentCreditScore + amount, 0, 900);
+
+        if (currentCreditScore < 50 && !isPermanentlyBarredFromLoans)
+        {
+            isPermanentlyBarredFromLoans = true;
+            Debug.LogWarning("[MoneyManager] Credit score dropped below 50! Permanently barred from taking future loans.");
+        }
+
+        OnCreditScoreChanged?.Invoke(currentCreditScore);
+        OnLoanStateUpdated?.Invoke();
+        Debug.Log($"[MoneyManager] Credit Score changed by {amount} ({reason}). Current Score: {currentCreditScore}");
+    }
+
+    /// <summary>
+    /// Called when the player clicks "Pay" on the loan repayment banner.
+    /// </summary>
+    public void PayLoanInstallment()
+    {
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle) return;
+
+        if (currentMoney >= currentInstallmentAmount)
+        {
+            float paidAmount = currentInstallmentAmount;
+            currentMoney -= paidAmount;
+            activeLoanRemainingBalance = Mathf.Max(0f, activeLoanRemainingBalance - paidAmount);
+            loanCyclesRemaining = Mathf.Max(0, loanCyclesRemaining - 1);
+            hasPaidInstallmentThisCycle = true;
+
+            // Reward credit score for on-time payment
+            ModifyCreditScore(15, "On-time loan installment payment");
+
+            PlayProceduralSound(SoundType.CashDing);
+
+            int tenureYears = loanTotalCycles * 10;
+            bool isFullyPaid = (loanCyclesRemaining <= 0 || activeLoanRemainingBalance <= 0.01f);
+
+            if (isFullyPaid)
+            {
+                hasActiveLoan = false;
+                activeLoanPrincipal = 0f;
+                activeLoanRemainingBalance = 0f;
+                Debug.Log("[MoneyManager] Loan fully repaid! Active loan cleared.");
+
+                // Update existing active loan record in history & log completion
+                UpdateActiveLoanRecordStatus("PAID OFF", "0 cycles left | Credit +15");
+                AppendLoanHistoryRecord(new BankRecord(
+                    1,
+                    paidAmount,
+                    tenureYears,
+                    10f,
+                    0f,
+                    "FINAL PAYMENT",
+                    $"Loan Cleared | Credit +15 ({currentCreditScore})",
+                    $"Age {currentAge}"
+                ));
+            }
+            else
+            {
+                Debug.Log($"[MoneyManager] Loan installment of {FormatMoney(paidAmount)} paid! Remaining balance: {FormatMoney(activeLoanRemainingBalance)}, Cycles left: {loanCyclesRemaining}");
+
+                UpdateActiveLoanRecordStatus("ACTIVE", $"{loanCyclesRemaining}/{loanTotalCycles} cycles left");
+                AppendLoanHistoryRecord(new BankRecord(
+                    1,
+                    paidAmount,
+                    tenureYears,
+                    10f,
+                    activeLoanRemainingBalance,
+                    "INSTALLMENT PAID",
+                    $"{loanCyclesRemaining} cycle(s) left | Credit +15 ({currentCreditScore})",
+                    $"Age {currentAge}"
+                ));
+            }
+
+            OnMoneyChanged?.Invoke(currentMoney);
+            OnLoanStateUpdated?.Invoke();
+            HideLoanBanners();
+            RefreshSceneMoneyUI();
+        }
+        else
+        {
+            PlayProceduralSound(SoundType.ErrorBuzzer);
+            Debug.LogWarning($"[MoneyManager] Insufficient funds to pay loan installment! Need {FormatMoney(currentInstallmentAmount)}, have {FormatMoney(currentMoney)}.");
+        }
+    }
+
+    /// <summary>
+    /// Called when the player clicks "Dismiss" on the loan repayment banner.
+    /// Decreases credit score by 20 points and schedules reminder on the right in 30 seconds for 10 seconds.
+    /// </summary>
+    public void DismissLoanInstallment()
+    {
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle) return;
+
+        // Penalty: -20 credit score for dismissing reminder
+        ModifyCreditScore(-20, "Dismissed loan payment reminder");
+
+        PlayProceduralSound(SoundType.Click);
+        Debug.LogWarning("[MoneyManager] Loan installment reminder dismissed! Credit score decreased by 20 points.");
+
+        int tenureYears = loanTotalCycles * 10;
+        AppendLoanHistoryRecord(new BankRecord(
+            1,
+            currentInstallmentAmount,
+            tenureYears,
+            10f,
+            activeLoanRemainingBalance,
+            "DISMISSED (-20 CR)",
+            $"Credit Score: {currentCreditScore}" + (IsPermanentlyBarredFromLoans ? " [BARRED]" : ""),
+            $"Age {currentAge}"
+        ));
+
+        // Hide both banners and start 30-second countdown to show on the right side for 10 seconds
+        HideLoanBanners();
+        isLoanNotificationDismissed = true;
+        loanDismissTimer = 0f;
+        isLoanReminderOnRight = false;
+        loanRightReminderTimer = 0f;
+    }
+
+    private void UpdateActiveLoanRecordStatus(string newStatus, string newDetails)
+    {
+        for (int i = 0; i < savedLoanHistory.Count; i++)
+        {
+            if (savedLoanHistory[i].status == "ACTIVE" || savedLoanHistory[i].status == "DISBURSED")
+            {
+                savedLoanHistory[i].status = newStatus;
+                savedLoanHistory[i].details = newDetails;
+                break;
+            }
+        }
+    }
+
+    private void UpdateLoanNotificationLogic()
+    {
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle || isGameOver)
+        {
+            HideLoanBanners();
+            return;
+        }
+
+        // State 1: Initial / Active prompt on the LEFT side of the screen
+        if (!isLoanNotificationDismissed && !isLoanReminderOnRight)
+        {
+            if (loanBannerLeft != null && !loanBannerLeft.activeSelf)
+            {
+                loanBannerLeft.SetActive(true);
+            }
+            if (loanBannerLeftText != null)
+            {
+                loanBannerLeftText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(currentInstallmentAmount)}</b></color>\n" +
+                                          $"<size=85%><color=#CFD8DC>Cycle Installment ({loanCyclesRemaining}/{loanTotalCycles} left)</color></size>";
+            }
+        }
+        // State 2: Dismissed -> Waiting 30 seconds before reappearing on the RIGHT side
+        else if (isLoanNotificationDismissed)
+        {
+            loanDismissTimer += Time.deltaTime;
+            if (loanDismissTimer >= 30f)
+            {
+                isLoanNotificationDismissed = false;
+                isLoanReminderOnRight = true;
+                loanRightReminderTimer = 0f;
+
+                if (loanBannerLeft != null) loanBannerLeft.SetActive(false);
+                if (loanBannerRight != null)
+                {
+                    loanBannerRight.SetActive(true);
+                    if (loanBannerRightText != null)
+                    {
+                        loanBannerRightText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(currentInstallmentAmount)}</b></color>\n" +
+                                                   $"<size=85%><color=#FFE082>⚠️ Due this cycle ({loanCyclesRemaining} left)</color></size>";
+                    }
+                }
+            }
+        }
+        // State 3: Reappeared on the RIGHT side for 10 seconds
+        else if (isLoanReminderOnRight)
+        {
+            loanRightReminderTimer += Time.deltaTime;
+            if (loanRightReminderTimer >= 10f)
+            {
+                isLoanReminderOnRight = false;
+                if (loanBannerRight != null) loanBannerRight.SetActive(false);
+
+                // Resume 30-second dismiss cooldown cycle while installment remains unpaid
+                loanDismissTimer = 0f;
+                isLoanNotificationDismissed = true;
+            }
+        }
+    }
+
+    private void HideLoanBanners()
+    {
+        if (loanBannerLeft != null) loanBannerLeft.SetActive(false);
+        if (loanBannerRight != null) loanBannerRight.SetActive(false);
+    }
+
+    // =========================================================================
     // JOB CLOCK-IN & SALARY LOGIC
     // =========================================================================
 
@@ -624,7 +880,6 @@ public class MoneyManager : MonoBehaviour
 
         float timePassedThisDecade = cycleDurationSeconds - decadeTimer;
 
-        // Inside the first-minute window
         if (timePassedThisDecade <= firstMinuteJobWindowSeconds)
         {
             float secondsLeftToClockIn = firstMinuteJobWindowSeconds - timePassedThisDecade;
@@ -636,12 +891,10 @@ public class MoneyManager : MonoBehaviour
                 {
                     jobPromptText.text = $"<color=#FFD54F><b> CLOCK IN TO WORK!</b></color>\n" +
                                          $"Time Remaining: <color=#FF1744><b>{Mathf.CeilToInt(secondsLeftToClockIn)}s</b></color>  |  " +
-                                         $"Full Pay: <b>{FormatMoney(GetCurrentDecadeSalary())}</b>  " +
-                                         $"(Late Penalty: <color=#FF5252>-{FormatMoney(GetLateJobPenalty())}</color>)";
+                                         $"Full Pay: <b>{FormatMoney(GetCurrentDecadeSalary())}</b>";
                 }
             }
 
-            // Ticking sound during urgent last 10 seconds of clock-in window
             if (secondsLeftToClockIn <= 10f && Time.time >= nextUrgentTickTime)
             {
                 nextUrgentTickTime = Time.time + 1f;
@@ -650,7 +903,6 @@ public class MoneyManager : MonoBehaviour
         }
         else
         {
-            // Clock-in window expired! Caspian is officially late for this decade's job shift
             if (!isLateForJob)
             {
                 isLateForJob = true;
@@ -664,19 +916,15 @@ public class MoneyManager : MonoBehaviour
                 if (jobPromptText != null)
                 {
                     jobPromptText.text = $"<color=#FF5252><b> LATE CLOCK-IN FOR JOB!</b></color>\n" +
-                                         $"You missed the on-time deadline! A penalty of <b>-{FormatMoney(GetLateJobPenalty())}</b> will be docked from your wage.";
+                                         $"Penalty: <b>-{FormatMoney(GetLateJobPenalty())}</b> docked from wage.";
                 }
             }
         }
     }
 
-    /// <summary>
-    /// Called when Caspian arrives and starts working at the Office/Job.
-    /// </summary>
     public void RecordJobClockIn()
     {
         if (hasClockedInThisDecade) return;
-
         hasClockedInThisDecade = true;
         float timePassed = cycleDurationSeconds - decadeTimer;
 
@@ -685,29 +933,16 @@ public class MoneyManager : MonoBehaviour
             isLateForJob = false;
             onTimeClockIns++;
             PlayProceduralSound(SoundType.Chime);
-            Debug.Log("[MoneyManager] Caspian clocked in ON TIME! Full salary guaranteed.");
         }
         else
         {
             isLateForJob = true;
-            Debug.LogWarning("[MoneyManager] Caspian clocked in LATE! Late penalty will be applied.");
         }
 
-        if (jobPromptBanner != null)
-            jobPromptBanner.SetActive(false);
+        if (jobPromptBanner != null) jobPromptBanner.SetActive(false);
     }
 
-    /// <summary>
-    /// Called when the player finishes their job shift.
-    /// </summary>
-    public void RecordJobCompleted()
-    {
-        completedJobShifts++;
-    }
-
-    // =========================================================================
-    // BANK INVESTMENTS (10, 20, 30 YEARS)
-    // =========================================================================
+    public void RecordJobCompleted() => completedJobShifts++;
 
     public void RegisterInvestment(float principal, int tenureYears, float annualRate, float maturityValue)
     {
@@ -721,9 +956,7 @@ public class MoneyManager : MonoBehaviour
             matureAge = currentAge + tenureYears,
             hasMatured = false
         };
-
         activeInvestments.Add(record);
-        Debug.Log($"[MoneyManager] Registered {tenureYears}-year Fixed Deposit: Principal {FormatMoney(principal)}, Matures at Age {record.matureAge} for {FormatMoney(maturityValue)}");
     }
 
     // =========================================================================
@@ -735,12 +968,41 @@ public class MoneyManager : MonoBehaviour
         isDecadeRunning = false;
         decadeTimer = 0f;
 
+        // 1. Check Loan Default Condition FIRST:
+        // If player has an active loan and failed to pay this cycle's installment by the end of the cycle
+        if (hasActiveLoan && !hasPaidInstallmentThisCycle)
+        {
+            UpdateActiveLoanRecordStatus("DEFAULTED", "Failed to pay cycle installment");
+            TriggerGameOverModal("Game Over: You failed to pay your loan.");
+            return;
+        }
+
+        // 2. Check Low Money / Low Spirit Failure Conditions
+        if (currentMoney < thresholdMoney)
+        {
+            TriggerGameOverModal($"Decade ended with only {FormatMoney(currentMoney)} (below minimum required {FormatMoney(thresholdMoney)} AU). Game Over!");
+            return;
+        }
+
+        if (currentSpirit < thresholdSpirit)
+        {
+            TriggerGameOverModal($"Decade ended with Spirit at {currentSpirit:F0}% (below minimum {thresholdSpirit}%). Game Over!");
+            return;
+        }
+
         int previousAge = currentAge;
         currentAge += yearsPerDecade;
         currentDecadeIndex++;
 
         OnAgeChanged?.Invoke(currentAge);
         OnDecadeChanged?.Invoke(currentDecadeIndex);
+
+        // Reset installment flag for the upcoming cycle
+        hasPaidInstallmentThisCycle = false;
+        isLoanNotificationDismissed = false;
+        loanDismissTimer = 0f;
+        isLoanReminderOnRight = false;
+        loanRightReminderTimer = 0f;
 
         // Check matured investments
         float totalMaturedPayout = 0f;
@@ -765,7 +1027,6 @@ public class MoneyManager : MonoBehaviour
 
         PlayProceduralSound(SoundType.DecadeFanfare);
 
-        // Check if Retirement reached (Age 65 / after 4 decades)
         if (currentDecadeIndex >= totalDecades)
         {
             TriggerRetirementScreen();
@@ -784,16 +1045,49 @@ public class MoneyManager : MonoBehaviour
         isDecadeRunning = true;
         hasClockedInThisDecade = false;
         isLateForJob = false;
+        hasPaidInstallmentThisCycle = false;
 
-        Debug.Log($"[MoneyManager] Starting Decade {currentDecadeIndex + 1} at Age {currentAge}. Salary: {FormatMoney(GetCurrentDecadeSalary())}, Games: {FormatMoney(GetCurrentGameCost())}");
+        // Reset loan notification timers so left prompt shows fresh for the new cycle
+        isLoanNotificationDismissed = false;
+        loanDismissTimer = 0f;
+        isLoanReminderOnRight = false;
+        loanRightReminderTimer = 0f;
 
+        // At the very beginning of each cycle, display a warning notification if an active loan exists
+        if (hasActiveLoan)
+        {
+            ShowCycleStartLoanWarning();
+        }
+
+        OnLoanStateUpdated?.Invoke();
         RefreshSceneMoneyUI();
+    }
+
+    private void ShowCycleStartLoanWarning()
+    {
+        if (cycleStartLoanWarningModal != null)
+        {
+            cycleStartLoanWarningModal.SetActive(true);
+            if (cycleStartLoanWarningText != null)
+            {
+                cycleStartLoanWarningText.text =
+                    $"<color=#FF5252><b>⚠️ CYCLE START WARNING: ACTIVE LOAN</b></color>\n\n" +
+                    $"You currently have an active loan!\n" +
+                    $"Installment due this cycle: <color=#FFE082><b>{FormatMoney(currentInstallmentAmount)}</b></color>\n" +
+                    $"Remaining balance: <color=#FF8A80><b>{FormatMoney(activeLoanRemainingBalance)}</b></color> ({loanCyclesRemaining} cycle(s) left)\n\n" +
+                    $"Failure to pay before the cycle ends will result in <b>Game Over</b>.";
+            }
+        }
+    }
+
+    public void DismissCycleStartLoanWarning()
+    {
+        if (cycleStartLoanWarningModal != null) cycleStartLoanWarningModal.SetActive(false);
     }
 
     private void ShowDecadeTransitionScreen(int fromAge, int toAge, float maturedPayout, int maturedCount)
     {
         if (decadeTransitionModal == null) return;
-
         decadeTransitionModal.SetActive(true);
 
         if (decadeTransitionBgImage != null && customDecadeTransitionSprite != null)
@@ -813,88 +1107,47 @@ public class MoneyManager : MonoBehaviour
                 $"<color=#FFE082>You have aged from <b>{fromAge}</b> to <b>{toAge} Years Old</b>.</color>\n\n" +
                 $"{payoutLine}\n" +
                 $"<size=115%><b>📈 Career & Economy Update:</b></size>\n" +
-                $"• Promoted Base Salary: <color=#69F0AE><b>{FormatMoney(nextSalary)}</b></color> (Increased!)\n" +
-                $"• Market Inflation: Entertainment & Games now cost <color=#FF8A80><b>{FormatMoney(nextGameCost)}</b></color>\n" +
-                $"• Mental Wellbeing: Spirit is at <color={(currentSpirit <= 20 ? "#FF5252" : "#A7FFEB")}><b>{currentSpirit:F0}%</b></color>\n" +
-                $"• Active Bank Balance: <color=#A7FFEB><b>{FormatMoney(currentMoney)}</b></color>\n\n" +
-                $"<i>Can you balance health, work diligence, and wealth for the coming decade?</i>";
+                $"• Promoted Base Salary: <color=#69F0AE><b>{FormatMoney(nextSalary)}</b></color>\n" +
+                $"• Market Inflation (Games): <color=#FF8A80><b>{FormatMoney(nextGameCost)}</b></color>\n" +
+                $"• Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
+                $"• Active Loan Balance: <color=#FF8A80><b>{(hasActiveLoan ? FormatMoney(activeLoanRemainingBalance) : "None")}</b></color>\n" +
+                $"• Active Bank Balance: <color=#A7FFEB><b>{FormatMoney(currentMoney)}</b></color>";
         }
     }
 
     private void TriggerRetirementScreen()
     {
         if (retirementModal == null) return;
-
         retirementModal.SetActive(true);
 
         if (retirementBgImage != null && customRetirementSprite != null)
             retirementBgImage.sprite = customRetirementSprite;
 
-        // Calculate comprehensive life score
         float wealthScore = currentMoney * 2.0f;
         float spiritScore = currentSpirit * 25.0f;
         float investmentScore = totalInvestmentPayouts * 1.5f;
         float careerScore = (onTimeClockIns * 150f) - (lateClockIns * 80f) + (completedJobShifts * 100f);
-
         float finalLifeScore = Mathf.Max(0f, wealthScore + spiritScore + investmentScore + careerScore);
-
-        // Title outcome
-        string title;
-        string titleColor;
-        if (currentMoney >= 800f && currentSpirit >= 60f)
-        {
-            title = "🏆 GOLDEN YEARS: FINANCIALLY FREE & HAPPY";
-            titleColor = "#FFD700";
-        }
-        else if (currentMoney >= 800f && currentSpirit < 40f)
-        {
-            title = "💼 THE STRESSED MOGUL: WEALTHY BUT BURNED OUT";
-            titleColor = "#FF9100";
-        }
-        else if (currentMoney < 300f && currentSpirit >= 65f)
-        {
-            title = "🧘 SIMPLE & SERENE: MINIMALIST PEACE";
-            titleColor = "#69F0AE";
-        }
-        else if (currentMoney < 150f && currentSpirit < 30f)
-        {
-            title = "📉 BANKRUPT & EXHAUSTED: THE SYSTEM WON";
-            titleColor = "#FF1744";
-        }
-        else
-        {
-            title = "🌟 COMFORTABLE CASPIAN: A LIFE WELL LIVED";
-            titleColor = "#40C4FF";
-        }
 
         if (retirementScoreText != null)
         {
             retirementScoreText.text =
                 $"<size=140%><b>🎉 CASPIAN'S RETIREMENT & SETTLEMENT 🎉</b></size>\n" +
                 $"<size=115%>Age: <b>65 Years Old</b>  |  Career Span: <b>40 Years (4 Decades)</b></size>\n\n" +
-                $"<size=125%><color={titleColor}><b>{title}</b></color></size>\n\n" +
                 $"<size=135%><b>FINAL LIFE SCORE: {finalLifeScore:N0} POINTS</b></size>\n\n" +
-                $"<b>Financial & Wellbeing Breakdown:</b>\n" +
-                $"• Final Liquid Wealth: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color> (+{wealthScore:N0} pts)\n" +
-                $"• Final Mental Spirit: <color=#A7FFEB><b>{currentSpirit:F0}%</b></color> (+{spiritScore:N0} pts)\n" +
-                $"• Lifetime Investment Returns: <color=#FFE082><b>{FormatMoney(totalInvestmentPayouts)}</b></color> (+{investmentScore:N0} pts)\n" +
-                $"• Career Clock-ins: <b>{onTimeClockIns} On-Time</b> vs <color=#FF8A80><b>{lateClockIns} Late</b></color>\n" +
-                $"• Emergency Therapy Sessions: <b>{therapistVisits}</b>";
+                $"• Final Liquid Wealth: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
+                $"• Final Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
+                $"• Final Mental Spirit: <color=#A7FFEB><b>{currentSpirit:F0}%</b></color>\n" +
+                $"• Lifetime Investment Returns: <color=#FFE082><b>{FormatMoney(totalInvestmentPayouts)}</b></color>";
         }
     }
-
-    // =========================================================================
-    // THERAPIST & LOW FUNDS MODALS
-    // =========================================================================
 
     public void TriggerTherapistModal()
     {
         isTherapistModalOpen = true;
-
         if (therapistModal != null)
         {
             therapistModal.SetActive(true);
-
             if (therapistBgImage != null && customTherapistPopupSprite != null)
                 therapistBgImage.sprite = customTherapistPopupSprite;
 
@@ -902,8 +1155,7 @@ public class MoneyManager : MonoBehaviour
             {
                 therapistBodyText.text =
                     $"<color=#FF5252><b>⚠️ MENTAL HEALTH CRISIS!</b></color>\n\n" +
-                    $"Caspian's Spirit has plummeted to <color=#FF1744><b>{currentSpirit:F0}%</b></color> (Below Critical Threshold {thresholdSpirit:F0}%).\n\n" +
-                    $"Excessive work, debt, or lack of leisure has led to severe burnout!\n\n" +
+                    $"Spirit has plummeted to <color=#FF1744><b>{currentSpirit:F0}%</b></color>.\n\n" +
                     $"Consult a licensed therapist for <b>{FormatMoney(therapistCost)}</b> to restore <b>+{therapistRestoreAmount:F0}% Spirit</b>?";
             }
         }
@@ -914,15 +1166,11 @@ public class MoneyManager : MonoBehaviour
         if (currentMoney >= therapistCost)
         {
             currentMoney -= therapistCost;
-            currentSpirit = 100f; // Fully restore spirit
+            currentSpirit = 100f;
             therapistVisits++;
-
             PlayProceduralSound(SoundType.Chime);
-            Debug.Log($"[MoneyManager] Therapy session completed. Restored Spirit to {currentSpirit:F0}%.");
-
             OnMoneyChanged?.Invoke(currentMoney);
             OnSpiritChanged?.Invoke(currentSpirit);
-
             isTherapistModalOpen = false;
             if (therapistModal != null) therapistModal.SetActive(false);
             RefreshSceneMoneyUI();
@@ -932,8 +1180,7 @@ public class MoneyManager : MonoBehaviour
             PlayProceduralSound(SoundType.ErrorBuzzer);
             isTherapistModalOpen = false;
             if (therapistModal != null) therapistModal.SetActive(false);
-
-            TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% (below critical 20%) and you could not afford the therapist (Cost: {FormatMoney(therapistCost)}, Balance: {FormatMoney(currentMoney)}). Game Over!");
+            TriggerGameOverModal($"Spirit dropped to {currentSpirit:F0}% and you could not afford the therapist.");
         }
     }
 
@@ -941,11 +1188,9 @@ public class MoneyManager : MonoBehaviour
     {
         isTherapistModalOpen = false;
         if (therapistModal != null) therapistModal.SetActive(false);
-
-        // If less than 20 and refuses/cannot avail therapist -> Game Over
         if (currentSpirit < thresholdSpirit)
         {
-            TriggerGameOverModal($"You dismissed the therapist while Spirit was at {currentSpirit:F0}% (below 20%). Caspian collapsed from complete burnout!");
+            TriggerGameOverModal($"You dismissed the therapist while Spirit was at {currentSpirit:F0}%. Caspian collapsed from burnout!");
         }
     }
 
@@ -962,12 +1207,11 @@ public class MoneyManager : MonoBehaviour
             {
                 gameOverReasonText.text =
                     $"<size=170%><color=#FF1744><b>💀 GAME OVER 💀</b></color></size>\n\n" +
-                    $"<size=125%><color=#FFE082><b>MENTAL HEALTH BREAKDOWN</b></color></size>\n\n" +
-                    $"<color=#E0E0E0>{reason}</color>\n\n" +
-                    $"<b>Final Life Status:</b>\n" +
-                    $"• Spirit: <color=#FF1744><b>{currentSpirit:F0}%</b></color> (Threshold: 20%)\n" +
+                    $"<size=130%><color=#FFE082><b>{reason}</b></color></size>\n\n" +
+                    $"<b>Final Status:</b>\n" +
+                    $"• Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
                     $"• Bank Balance: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
-                    $"• Age: <b>{currentAge} Years Old</b> (Decade {currentDecadeIndex + 1}/{totalDecades})";
+                    $"• Age: <b>{currentAge} Years Old</b>";
             }
         }
 
@@ -985,7 +1229,6 @@ public class MoneyManager : MonoBehaviour
     public void TriggerLowFundsAlert()
     {
         isLowFundsAlertOpen = true;
-
         if (lowFundsBanner != null)
         {
             lowFundsBanner.SetActive(true);
@@ -1009,6 +1252,9 @@ public class MoneyManager : MonoBehaviour
     private void CloseAllModals()
     {
         if (jobPromptBanner != null) jobPromptBanner.SetActive(false);
+        if (loanBannerLeft != null) loanBannerLeft.SetActive(false);
+        if (loanBannerRight != null) loanBannerRight.SetActive(false);
+        if (cycleStartLoanWarningModal != null) cycleStartLoanWarningModal.SetActive(false);
         if (therapistModal != null) therapistModal.SetActive(false);
         if (lowFundsBanner != null) lowFundsBanner.SetActive(false);
         if (decadeTransitionModal != null) decadeTransitionModal.SetActive(false);
@@ -1020,13 +1266,16 @@ public class MoneyManager : MonoBehaviour
     }
 
     // =========================================================================
-    // UI VISUALS & JITTER TENSION EFFECTS
+    // UI VISUALS & HUD CONSTRUCTION
     // =========================================================================
 
     private void UpdateHUDVisuals()
     {
         if (hudAgeText != null)
-            hudAgeText.text = $"AGE: {currentAge}  |  DECADE {currentDecadeIndex + 1}/{totalDecades}";
+        {
+            string creditColor = currentCreditScore < 50 ? "#FF1744" : "#80D8FF";
+            hudAgeText.text = $"AGE: {currentAge}  |  CREDIT: <color={creditColor}><b>{currentCreditScore}</b></color>";
+        }
 
         int minutes = Mathf.FloorToInt(decadeTimer / 60f);
         int seconds = Mathf.FloorToInt(decadeTimer % 60f);
@@ -1036,18 +1285,13 @@ public class MoneyManager : MonoBehaviour
         {
             if (decadeTimer <= 30f)
             {
-                // CRITICAL JITTER & FLASHING BLOOD RED
                 hudTimerText.text = $"<color=#FF1744><b>⏳ {timeStr}</b></color>";
-
-                // Jitter effect: shake the timer slightly
                 if (timerTransform != null)
                 {
                     float jitterX = UnityEngine.Random.Range(-2.5f, 2.5f);
                     float jitterY = UnityEngine.Random.Range(-2.5f, 2.5f);
                     timerTransform.anchoredPosition = timerBaseAnchoredPos + new Vector2(jitterX, jitterY);
                 }
-
-                // Heartbeat tension sound every second in last 20 seconds
                 if (Time.time >= nextHeartbeatTime)
                 {
                     nextHeartbeatTime = Time.time + 1.0f;
@@ -1056,13 +1300,11 @@ public class MoneyManager : MonoBehaviour
             }
             else if (decadeTimer <= 60f)
             {
-                // Warning Amber
                 hudTimerText.text = $"<color=#FFD54F><b>⏳ {timeStr}</b></color>";
                 if (timerTransform != null) timerTransform.anchoredPosition = timerBaseAnchoredPos;
             }
             else
             {
-                // Normal Cyan
                 hudTimerText.text = $"<color=#80D8FF><b>⏳ {timeStr}</b></color>";
                 if (timerTransform != null) timerTransform.anchoredPosition = timerBaseAnchoredPos;
             }
@@ -1084,10 +1326,6 @@ public class MoneyManager : MonoBehaviour
                 hudSpiritText.text = $"<color=#A7FFEB>SPIRIT: {currentSpirit:F0}%</color>";
         }
     }
-
-    // =========================================================================
-    // SCENE & DYNAMIC UI CONSTRUCTION
-    // =========================================================================
 
     public bool IsIntroScene(string sceneName)
     {
@@ -1112,14 +1350,10 @@ public class MoneyManager : MonoBehaviour
             return;
         }
 
-        // Defensively restore time and decade state whenever we return to a
-        // game scene.  Mini-game managers (CarGame, Sea, Platformer, etc.) may
-        // have set Time.timeScale = 0 on game-over without restoring it before
-        // the scene transition, which would freeze the decade timer permanently.
         if (!isGameOver)
         {
             if (Time.timeScale == 0f) Time.timeScale = 1f;
-            if (!isDecadeRunning)     isDecadeRunning = true;
+            if (!isDecadeRunning) isDecadeRunning = true;
         }
 
         if (hudContainer != null) hudContainer.SetActive(true);
@@ -1132,44 +1366,10 @@ public class MoneyManager : MonoBehaviour
         string activeScene = SceneManager.GetActiveScene().name;
         if (IsExcludedScene(activeScene)) return;
 
-        // 1. MoneyUI components
         MoneyUI[] moneyUIs = FindObjectsOfType<MoneyUI>(true);
         for (int i = 0; i < moneyUIs.Length; i++)
         {
             if (moneyUIs[i] != null) moneyUIs[i].UpdateDisplay(currentMoney);
-        }
-
-        // 2. TextMeshProUGUI elements named Money / Money (1)
-        TextMeshProUGUI[] tmps = FindObjectsOfType<TextMeshProUGUI>(true);
-        bool hasHeaderLabel = false;
-        for (int i = 0; i < tmps.Length; i++)
-        {
-            if (tmps[i] != null && tmps[i].gameObject.name.Trim().ToLowerInvariant() == "money (1)")
-            {
-                hasHeaderLabel = true;
-                break;
-            }
-        }
-
-        for (int i = 0; i < tmps.Length; i++)
-        {
-            if (tmps[i] == null) continue;
-            string objName = tmps[i].gameObject.name.Trim().ToLowerInvariant();
-
-            if (objName == "money")
-            {
-                tmps[i].enableAutoSizing = true;
-                tmps[i].fontSizeMin = 18f;
-                tmps[i].fontSizeMax = 36f;
-                tmps[i].text = hasHeaderLabel ? $"{currencySymbol}{currentMoney:N0}" : $"Money: {currencySymbol}{currentMoney:N0}";
-            }
-            else if (objName == "money (1)")
-            {
-                tmps[i].enableAutoSizing = true;
-                tmps[i].fontSizeMin = 18f;
-                tmps[i].fontSizeMax = 36f;
-                tmps[i].text = "Balance:";
-            }
         }
     }
 
@@ -1177,7 +1377,6 @@ public class MoneyManager : MonoBehaviour
     {
         if (persistentHUDCanvas != null) return;
 
-        // Overlay Canvas
         GameObject canvasGO = new GameObject("CaspianLifeHUD_Canvas");
         canvasGO.transform.SetParent(transform);
 
@@ -1192,7 +1391,6 @@ public class MoneyManager : MonoBehaviour
 
         canvasGO.AddComponent<GraphicRaycaster>();
 
-        // Ensure EventSystem exists
         if (FindObjectOfType<UnityEngine.EventSystems.EventSystem>() == null)
         {
             GameObject es = new GameObject("_LifeEventSystem");
@@ -1214,12 +1412,11 @@ public class MoneyManager : MonoBehaviour
         Image barBg = hudContainer.AddComponent<Image>();
         barBg.color = new Color(0.08f, 0.08f, 0.10f, 0.90f);
 
-        // Age Text (Left)
         GameObject ageGO = new GameObject("AgeText");
         ageGO.transform.SetParent(hudContainer.transform, false);
         RectTransform ageRect = ageGO.AddComponent<RectTransform>();
         ageRect.anchorMin = new Vector2(0f, 0f);
-        ageRect.anchorMax = new Vector2(0.25f, 1f);
+        ageRect.anchorMax = new Vector2(0.28f, 1f);
         ageRect.offsetMin = new Vector2(25, 0);
         ageRect.offsetMax = Vector2.zero;
         hudAgeText = ageGO.AddComponent<TextMeshProUGUI>();
@@ -1227,7 +1424,6 @@ public class MoneyManager : MonoBehaviour
         hudAgeText.alignment = TextAlignmentOptions.MidlineLeft;
         hudAgeText.color = Color.white;
 
-        // Timer Text (Center)
         GameObject timerGO = new GameObject("DecadeTimerText");
         timerGO.transform.SetParent(hudContainer.transform, false);
         timerTransform = timerGO.AddComponent<RectTransform>();
@@ -1240,7 +1436,6 @@ public class MoneyManager : MonoBehaviour
         hudTimerText.alignment = TextAlignmentOptions.Center;
         hudTimerText.color = new Color(0.5f, 0.85f, 1f);
 
-        // Money Text (Right-Center)
         GameObject moneyGO = new GameObject("MoneyHUDText");
         moneyGO.transform.SetParent(hudContainer.transform, false);
         RectTransform moneyRect = moneyGO.AddComponent<RectTransform>();
@@ -1251,7 +1446,6 @@ public class MoneyManager : MonoBehaviour
         hudMoneyText.alignment = TextAlignmentOptions.MidlineRight;
         hudMoneyText.color = new Color(0.4f, 0.95f, 0.6f);
 
-        // Spirit Text (Far Right)
         GameObject spiritGO = new GameObject("SpiritHUDText");
         spiritGO.transform.SetParent(hudContainer.transform, false);
         RectTransform spiritRect = spiritGO.AddComponent<RectTransform>();
@@ -1264,7 +1458,7 @@ public class MoneyManager : MonoBehaviour
         hudSpiritText.alignment = TextAlignmentOptions.MidlineRight;
         hudSpiritText.color = new Color(0.65f, 1f, 0.9f);
 
-        // 2. Job Clock-In Banner (Drop down below HUD)
+        // 2. Job Clock-In Banner
         jobPromptBanner = new GameObject("JobClockIn_Banner");
         jobPromptBanner.transform.SetParent(canvasGO.transform, false);
         RectTransform bannerRect = jobPromptBanner.AddComponent<RectTransform>();
@@ -1289,153 +1483,288 @@ public class MoneyManager : MonoBehaviour
         jobPromptText.alignment = TextAlignmentOptions.Center;
         jobPromptBanner.SetActive(false);
 
-        // 3. Therapist Modal
+        // 3. Left Loan Repayment Notification Banner
+        BuildLoanBannerLeft(canvasGO.transform);
+
+        // 4. Right Loan Repayment Reminder Banner
+        BuildLoanBannerRight(canvasGO.transform);
+
+        // 5. Cycle Start Loan Warning Modal
+        BuildCycleStartLoanWarningModal(canvasGO.transform);
+
+        // 6. Modals
         BuildTherapistModal(canvasGO.transform);
-
-        // 4. Low Funds Alert Banner
         BuildLowFundsBanner(canvasGO.transform);
-
-        // 5. Decade Transition Modal
         BuildDecadeTransitionModal(canvasGO.transform);
-
-        // 6. Retirement Modal
         BuildRetirementModal(canvasGO.transform);
+        BuildGameOverModal(canvasGO.transform);
+    }
+
+    private void BuildLoanBannerLeft(Transform parent)
+    {
+        loanBannerLeft = new GameObject("LoanBanner_Left");
+        loanBannerLeft.transform.SetParent(parent, false);
+        RectTransform rect = loanBannerLeft.AddComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.01f, 0.72f);
+        rect.anchorMax = new Vector2(0.26f, 0.88f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image bg = loanBannerLeft.AddComponent<Image>();
+        bg.color = new Color(0.15f, 0.12f, 0.15f, 0.95f);
+
+        GameObject textGO = new GameObject("Text");
+        textGO.transform.SetParent(loanBannerLeft.transform, false);
+        RectTransform tRect = textGO.AddComponent<RectTransform>();
+        tRect.anchorMin = new Vector2(0f, 0.38f);
+        tRect.anchorMax = new Vector2(1f, 1f);
+        tRect.offsetMin = new Vector2(10, 5);
+        tRect.offsetMax = new Vector2(-10, -5);
+        loanBannerLeftText = textGO.AddComponent<TextMeshProUGUI>();
+        loanBannerLeftText.fontSize = 16;
+        loanBannerLeftText.alignment = TextAlignmentOptions.Center;
+
+        GameObject btnContainer = new GameObject("Buttons");
+        btnContainer.transform.SetParent(loanBannerLeft.transform, false);
+        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+        bRect.anchorMin = new Vector2(0f, 0f);
+        bRect.anchorMax = new Vector2(1f, 0.38f);
+        bRect.offsetMin = new Vector2(10, 5);
+        bRect.offsetMax = new Vector2(-10, -5);
+
+        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 12;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+
+        Button payBtn = CreateButton(btnContainer.transform, "Pay", new Color(0.1f, 0.55f, 0.3f), PayLoanInstallment);
+        Button dismissBtn = CreateButton(btnContainer.transform, "Dismiss", new Color(0.4f, 0.4f, 0.45f), DismissLoanInstallment);
+
+        payBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 85;
+        payBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 32;
+        dismissBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 85;
+        dismissBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 32;
+
+        loanBannerLeft.SetActive(false);
+    }
+
+    private void BuildLoanBannerRight(Transform parent)
+    {
+        loanBannerRight = new GameObject("LoanBanner_Right");
+        loanBannerRight.transform.SetParent(parent, false);
+        RectTransform rect = loanBannerRight.AddComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.74f, 0.72f);
+        rect.anchorMax = new Vector2(0.99f, 0.88f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image bg = loanBannerRight.AddComponent<Image>();
+        bg.color = new Color(0.22f, 0.10f, 0.10f, 0.96f);
+
+        GameObject textGO = new GameObject("Text");
+        textGO.transform.SetParent(loanBannerRight.transform, false);
+        RectTransform tRect = textGO.AddComponent<RectTransform>();
+        tRect.anchorMin = new Vector2(0f, 0.38f);
+        tRect.anchorMax = new Vector2(1f, 1f);
+        tRect.offsetMin = new Vector2(10, 5);
+        tRect.offsetMax = new Vector2(-10, -5);
+        loanBannerRightText = textGO.AddComponent<TextMeshProUGUI>();
+        loanBannerRightText.fontSize = 16;
+        loanBannerRightText.alignment = TextAlignmentOptions.Center;
+
+        GameObject btnContainer = new GameObject("Buttons");
+        btnContainer.transform.SetParent(loanBannerRight.transform, false);
+        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+        bRect.anchorMin = new Vector2(0f, 0f);
+        bRect.anchorMax = new Vector2(1f, 0.38f);
+        bRect.offsetMin = new Vector2(10, 5);
+        bRect.offsetMax = new Vector2(-10, -5);
+
+        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 12;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+
+        Button payBtn = CreateButton(btnContainer.transform, "Pay", new Color(0.1f, 0.55f, 0.3f), PayLoanInstallment);
+        Button dismissBtn = CreateButton(btnContainer.transform, "Dismiss", new Color(0.4f, 0.4f, 0.45f), DismissLoanInstallment);
+
+        payBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 85;
+        payBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 32;
+        dismissBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 85;
+        dismissBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 32;
+
+        loanBannerRight.SetActive(false);
+    }
+
+    private void BuildCycleStartLoanWarningModal(Transform parent)
+    {
+        cycleStartLoanWarningModal = new GameObject("CycleStartLoanWarning_Modal");
+        cycleStartLoanWarningModal.transform.SetParent(parent, false);
+        RectTransform rect = cycleStartLoanWarningModal.AddComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image backdrop = cycleStartLoanWarningModal.AddComponent<Image>();
+        backdrop.color = new Color(0f, 0f, 0f, 0.8f);
+
+        GameObject box = new GameObject("WarningBox");
+        box.transform.SetParent(cycleStartLoanWarningModal.transform, false);
+        RectTransform boxRect = box.AddComponent<RectTransform>();
+        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+        boxRect.pivot = new Vector2(0.5f, 0.5f);
+        boxRect.sizeDelta = new Vector2(560, 290);
+        Image boxImg = box.AddComponent<Image>();
+        boxImg.color = new Color(0.15f, 0.12f, 0.16f, 1f);
+
+        GameObject textGO = new GameObject("Text");
+        textGO.transform.SetParent(box.transform, false);
+        RectTransform tRect = textGO.AddComponent<RectTransform>();
+        tRect.anchorMin = new Vector2(0f, 0.30f);
+        tRect.anchorMax = new Vector2(1f, 1f);
+        tRect.offsetMin = new Vector2(25, 10);
+        tRect.offsetMax = new Vector2(-25, -15);
+        cycleStartLoanWarningText = textGO.AddComponent<TextMeshProUGUI>();
+        cycleStartLoanWarningText.fontSize = 17;
+        cycleStartLoanWarningText.alignment = TextAlignmentOptions.Center;
+        cycleStartLoanWarningText.enableWordWrapping = true;
+
+        Button okBtn = CreateButton(box.transform, "Understood", new Color(0.15f, 0.55f, 0.35f), DismissCycleStartLoanWarning);
+        RectTransform btnRect = okBtn.GetComponent<RectTransform>();
+        btnRect.anchorMin = new Vector2(0.3f, 0.05f);
+        btnRect.anchorMax = new Vector2(0.7f, 0.22f);
+        btnRect.offsetMin = Vector2.zero;
+        btnRect.offsetMax = Vector2.zero;
+
+        cycleStartLoanWarningModal.SetActive(false);
     }
 
     private void BuildTherapistModal(Transform parent)
-{
-    therapistModal = new GameObject("Therapist_Modal");
-    therapistModal.transform.SetParent(parent, false);
-    RectTransform tRect = therapistModal.AddComponent<RectTransform>();
-    tRect.anchorMin = Vector2.zero;
-    tRect.anchorMax = Vector2.one;
-    tRect.offsetMin = Vector2.zero;
-    tRect.offsetMax = Vector2.zero;
+    {
+        therapistModal = new GameObject("Therapist_Modal");
+        therapistModal.transform.SetParent(parent, false);
+        RectTransform tRect = therapistModal.AddComponent<RectTransform>();
+        tRect.anchorMin = Vector2.zero;
+        tRect.anchorMax = Vector2.one;
+        tRect.offsetMin = Vector2.zero;
+        tRect.offsetMax = Vector2.zero;
 
-    Image backdrop = therapistModal.AddComponent<Image>();
-    backdrop.color = new Color(0f, 0f, 0f, 0.85f);
+        Image backdrop = therapistModal.AddComponent<Image>();
+        backdrop.color = new Color(0f, 0f, 0f, 0.85f);
 
-    // Main Modal Box (Slightly wider to accommodate the longer button comfortably)
-    GameObject box = new GameObject("TherapistBox");
-    box.transform.SetParent(therapistModal.transform, false);
-    RectTransform boxRect = box.AddComponent<RectTransform>();
-    boxRect.anchorMin = new Vector2(0.5f, 0.5f);
-    boxRect.anchorMax = new Vector2(0.5f, 0.5f);
-    boxRect.pivot = new Vector2(0.5f, 0.5f);
-    boxRect.sizeDelta = new Vector2(660, 340);
+        GameObject box = new GameObject("TherapistBox");
+        box.transform.SetParent(therapistModal.transform, false);
+        RectTransform boxRect = box.AddComponent<RectTransform>();
+        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+        boxRect.pivot = new Vector2(0.5f, 0.5f);
+        boxRect.sizeDelta = new Vector2(660, 340);
 
-    therapistBgImage = box.AddComponent<Image>();
-    therapistBgImage.color = new Color(0.14f, 0.14f, 0.18f, 1f);
+        therapistBgImage = box.AddComponent<Image>();
+        therapistBgImage.color = new Color(0.14f, 0.14f, 0.18f, 1f);
 
-    // Text Area
-    GameObject textGO = new GameObject("TherapistText");
-    textGO.transform.SetParent(box.transform, false);
-    RectTransform textRect = textGO.AddComponent<RectTransform>();
-    textRect.anchorMin = new Vector2(0f, 0.32f);
-    textRect.anchorMax = new Vector2(1f, 1f);
-    textRect.offsetMin = new Vector2(30, 10);
-    textRect.offsetMax = new Vector2(-30, -20);
+        GameObject textGO = new GameObject("TherapistText");
+        textGO.transform.SetParent(box.transform, false);
+        RectTransform textRect = textGO.AddComponent<RectTransform>();
+        textRect.anchorMin = new Vector2(0f, 0.32f);
+        textRect.anchorMax = new Vector2(1f, 1f);
+        textRect.offsetMin = new Vector2(30, 10);
+        textRect.offsetMax = new Vector2(-30, -20);
 
-    therapistBodyText = textGO.AddComponent<TextMeshProUGUI>();
-    therapistBodyText.fontSize = 17;
-    therapistBodyText.alignment = TextAlignmentOptions.Center;
-    therapistBodyText.enableWordWrapping = true;
+        therapistBodyText = textGO.AddComponent<TextMeshProUGUI>();
+        therapistBodyText.fontSize = 17;
+        therapistBodyText.alignment = TextAlignmentOptions.Center;
+        therapistBodyText.enableWordWrapping = true;
 
-    // Button Container Setup
-    GameObject btnContainer = new GameObject("Buttons");
-    btnContainer.transform.SetParent(box.transform, false);
-    RectTransform bRect = btnContainer.AddComponent<RectTransform>();
-    bRect.anchorMin = new Vector2(0f, 0f);
-    bRect.anchorMax = new Vector2(1f, 0.32f);
-    bRect.offsetMin = new Vector2(20, 15);
-    bRect.offsetMax = new Vector2(-20, -5);
+        GameObject btnContainer = new GameObject("Buttons");
+        btnContainer.transform.SetParent(box.transform, false);
+        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+        bRect.anchorMin = new Vector2(0f, 0f);
+        bRect.anchorMax = new Vector2(1f, 0.32f);
+        bRect.offsetMin = new Vector2(20, 15);
+        bRect.offsetMax = new Vector2(-20, -5);
 
-    HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
-    hlg.spacing = 20;
-    hlg.childControlWidth = false; // Prevents Unity from forcing buttons to span the whole width
-    hlg.childControlHeight = true;
-    hlg.childForceExpandWidth = false;
-    hlg.childForceExpandHeight = false;
-    hlg.childAlignment = TextAnchor.MiddleCenter; // Centers the button group nicely
+        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 20;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
 
-    // Create buttons
-    Button payBtn = CreateButton(btnContainer.transform, "Pay 300 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
-    Button dismissBtn = CreateButton(btnContainer.transform, "Endure & Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissTherapist);
+        Button payBtn = CreateButton(btnContainer.transform, "Pay 100 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
+        Button dismissBtn = CreateButton(btnContainer.transform, "Endure & Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissTherapist);
 
-    // Give each button a fixed layout size so they look professional and balanced
-    LayoutElement payLe = payBtn.gameObject.AddComponent<LayoutElement>();
-    payLe.preferredWidth = 210; // Wider to fit text comfortably without wrapping
-    payLe.preferredHeight = 42;
+        payBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 210;
+        payBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 42;
+        dismissBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 170;
+        dismissBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 42;
 
-    LayoutElement dismissLe = dismissBtn.gameObject.AddComponent<LayoutElement>();
-    dismissLe.preferredWidth = 170;
-    dismissLe.preferredHeight = 42;
-
-    therapistModal.SetActive(false);
-}
+        therapistModal.SetActive(false);
+    }
 
     private void BuildLowFundsBanner(Transform parent)
-{
-    lowFundsBanner = new GameObject("LowFunds_Alert");
-    lowFundsBanner.transform.SetParent(parent, false);
-    RectTransform lfRect = lowFundsBanner.AddComponent<RectTransform>();
-    lfRect.anchorMin = new Vector2(0.5f, 0.5f);
-    lfRect.anchorMax = new Vector2(0.5f, 0.5f);
-    lfRect.pivot = new Vector2(0.5f, 0.5f);
-    lfRect.sizeDelta = new Vector2(620, 260);
+    {
+        lowFundsBanner = new GameObject("LowFunds_Alert");
+        lowFundsBanner.transform.SetParent(parent, false);
+        RectTransform lfRect = lowFundsBanner.AddComponent<RectTransform>();
+        lfRect.anchorMin = new Vector2(0.5f, 0.5f);
+        lfRect.anchorMax = new Vector2(0.5f, 0.5f);
+        lfRect.pivot = new Vector2(0.5f, 0.5f);
+        lfRect.sizeDelta = new Vector2(620, 260);
 
-    lowFundsBgImage = lowFundsBanner.AddComponent<Image>();
-    lowFundsBgImage.color = new Color(0.18f, 0.12f, 0.12f, 0.98f);
+        lowFundsBgImage = lowFundsBanner.AddComponent<Image>();
+        lowFundsBgImage.color = new Color(0.18f, 0.12f, 0.12f, 0.98f);
 
-    // Text Area (Gives plenty of padding so text doesn't touch edges)
-    GameObject textGO = new GameObject("Text");
-    textGO.transform.SetParent(lowFundsBanner.transform, false);
-    RectTransform textRect = textGO.AddComponent<RectTransform>();
-    textRect.anchorMin = new Vector2(0f, 0.32f);
-    textRect.anchorMax = new Vector2(1f, 1f);
-    textRect.offsetMin = new Vector2(30, 10);
-    textRect.offsetMax = new Vector2(-30, -15);
-    
-    TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
-    txt.fontSize = 17;
-    txt.alignment = TextAlignmentOptions.Center;
-    txt.enableWordWrapping = true;
-    txt.text = "<color=#FF5252><b>⚠️ LOW FUNDS WARNING (Balance < 50 AU)</b></color>\n\n" +
-               "Your cash is critically low! If you maintain a good credit score and can repay across future iterations, " +
-               "you can visit the Bank to avail a <b>Personal Loan</b>.";
+        GameObject textGO = new GameObject("Text");
+        textGO.transform.SetParent(lowFundsBanner.transform, false);
+        RectTransform textRect = textGO.AddComponent<RectTransform>();
+        textRect.anchorMin = new Vector2(0f, 0.32f);
+        textRect.anchorMax = new Vector2(1f, 1f);
+        textRect.offsetMin = new Vector2(30, 10);
+        textRect.offsetMax = new Vector2(-30, -15);
+        
+        TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
+        txt.fontSize = 17;
+        txt.alignment = TextAlignmentOptions.Center;
+        txt.enableWordWrapping = true;
+        txt.text = "<color=#FF5252><b>⚠️ LOW FUNDS WARNING (Balance < 50 AU)</b></color>\n\n" +
+                   "Your cash is critically low! You can visit the Bank to avail a <b>Personal Loan</b>.";
 
-    // Button Container Setup
-    GameObject btnContainer = new GameObject("Buttons");
-    btnContainer.transform.SetParent(lowFundsBanner.transform, false);
-    RectTransform bRect = btnContainer.AddComponent<RectTransform>();
-    bRect.anchorMin = new Vector2(0f, 0f);
-    bRect.anchorMax = new Vector2(1f, 0.32f);
-    bRect.offsetMin = new Vector2(20, 15);
-    bRect.offsetMax = new Vector2(-20, -5);
+        GameObject btnContainer = new GameObject("Buttons");
+        btnContainer.transform.SetParent(lowFundsBanner.transform, false);
+        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+        bRect.anchorMin = new Vector2(0f, 0f);
+        bRect.anchorMax = new Vector2(1f, 0.32f);
+        bRect.offsetMin = new Vector2(20, 15);
+        bRect.offsetMax = new Vector2(-20, -5);
 
-    HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
-    hlg.spacing = 20;
-    hlg.childControlWidth = false; // Prevents Unity from forcing buttons to fill the container width
-    hlg.childControlHeight = true;
-    hlg.childForceExpandWidth = false;
-    hlg.childForceExpandHeight = false;
-    hlg.childAlignment = TextAnchor.MiddleCenter; // Centers the buttons nicely as a group
+        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 20;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = true;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
 
-    // Create buttons
-    Button bankBtn = CreateButton(btnContainer.transform, "Visit Bank", new Color(0.15f, 0.45f, 0.7f), OpenBankSceneFromAlert);
-    Button dismissBtn = CreateButton(btnContainer.transform, "Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissLowFundsAlert);
+        Button bankBtn = CreateButton(btnContainer.transform, "Visit Bank", new Color(0.15f, 0.45f, 0.7f), OpenBankSceneFromAlert);
+        Button dismissBtn = CreateButton(btnContainer.transform, "Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissLowFundsAlert);
 
-    // Give each button fixed, professional dimensions via LayoutElement
-    LayoutElement bankLe = bankBtn.gameObject.AddComponent<LayoutElement>();
-    bankLe.preferredWidth = 160;
-    bankLe.preferredHeight = 42;
+        bankBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 160;
+        bankBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 42;
+        dismissBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 120;
+        dismissBtn.gameObject.GetComponent<LayoutElement>().preferredHeight = 42;
 
-    LayoutElement dismissLe = dismissBtn.gameObject.AddComponent<LayoutElement>();
-    dismissLe.preferredWidth = 120;
-    dismissLe.preferredHeight = 42;
-
-    lowFundsBanner.SetActive(false);
-}
+        lowFundsBanner.SetActive(false);
+    }
 
     private void BuildDecadeTransitionModal(Transform parent)
     {
@@ -1447,22 +1776,19 @@ public class MoneyManager : MonoBehaviour
         dtRect.offsetMin = Vector2.zero;
         dtRect.offsetMax = Vector2.zero;
 
-        // Semi-transparent dark backdrop
         Image backdrop = decadeTransitionModal.AddComponent<Image>();
         backdrop.color = new Color(0f, 0f, 0f, 0.85f);
 
-        // Main Modal Box — fixed size, centred
         GameObject box = new GameObject("DecadeBox");
         box.transform.SetParent(decadeTransitionModal.transform, false);
         RectTransform boxRect = box.AddComponent<RectTransform>();
         boxRect.anchorMin = new Vector2(0.5f, 0.5f);
         boxRect.anchorMax = new Vector2(0.5f, 0.5f);
-        boxRect.pivot    = new Vector2(0.5f, 0.5f);
+        boxRect.pivot = new Vector2(0.5f, 0.5f);
         boxRect.sizeDelta = new Vector2(760, 500);
         decadeTransitionBgImage = box.AddComponent<Image>();
         decadeTransitionBgImage.color = new Color(0.10f, 0.12f, 0.16f, 1f);
 
-        // ---- Text area: top 78% of the box ----
         GameObject textGO = new GameObject("DecadeText");
         textGO.transform.SetParent(box.transform, false);
         RectTransform textRect = textGO.AddComponent<RectTransform>();
@@ -1474,9 +1800,7 @@ public class MoneyManager : MonoBehaviour
         decadeTransitionText.fontSize = 17;
         decadeTransitionText.alignment = TextAlignmentOptions.Top;
         decadeTransitionText.enableWordWrapping = true;
-        decadeTransitionText.overflowMode = TextOverflowModes.Truncate;
 
-        // ---- Button: bottom 18% of the box, horizontally centred ----
         GameObject btnGO = new GameObject("BeginNextDecadeBtn");
         btnGO.transform.SetParent(box.transform, false);
         RectTransform btnRect = btnGO.AddComponent<RectTransform>();
@@ -1487,11 +1811,6 @@ public class MoneyManager : MonoBehaviour
         Image btnImg = btnGO.AddComponent<Image>();
         btnImg.color = new Color(0.15f, 0.65f, 0.35f);
         Button nextDecadeBtn = btnGO.AddComponent<Button>();
-        ColorBlock cb = nextDecadeBtn.colors;
-        cb.normalColor      = new Color(0.15f, 0.65f, 0.35f);
-        cb.highlightedColor = new Color(0.20f, 0.80f, 0.45f);
-        cb.pressedColor     = new Color(0.10f, 0.50f, 0.25f);
-        nextDecadeBtn.colors = cb;
         nextDecadeBtn.onClick.AddListener(BeginNextDecade);
 
         GameObject btnLbl = new GameObject("Label");
@@ -1502,7 +1821,7 @@ public class MoneyManager : MonoBehaviour
         lblRect.offsetMin = Vector2.zero;
         lblRect.offsetMax = Vector2.zero;
         TextMeshProUGUI btnTxt = btnLbl.AddComponent<TextMeshProUGUI>();
-        btnTxt.text = "<b>Begin Next Decade (10 Mins)</b>";
+        btnTxt.text = "<b>Begin Next Decade</b>";
         btnTxt.fontSize = 18;
         btnTxt.alignment = TextAlignmentOptions.Center;
         btnTxt.color = Color.white;
@@ -1523,7 +1842,6 @@ public class MoneyManager : MonoBehaviour
         Image backdrop = retirementModal.AddComponent<Image>();
         backdrop.color = new Color(0f, 0f, 0f, 0.92f);
 
-        // --- Box ---
         GameObject box = new GameObject("RetirementBox");
         box.transform.SetParent(retirementModal.transform, false);
         RectTransform boxRect = box.AddComponent<RectTransform>();
@@ -1534,7 +1852,6 @@ public class MoneyManager : MonoBehaviour
         retirementBgImage = box.AddComponent<Image>();
         retirementBgImage.color = new Color(0.10f, 0.11f, 0.15f, 1f);
 
-        // --- Text area: top 80% ---
         GameObject textGO = new GameObject("RetirementText");
         textGO.transform.SetParent(box.transform, false);
         RectTransform textRect = textGO.AddComponent<RectTransform>();
@@ -1547,7 +1864,6 @@ public class MoneyManager : MonoBehaviour
         retirementScoreText.alignment = TextAlignmentOptions.Center;
         retirementScoreText.enableWordWrapping = true;
 
-        // --- Button: bottom 16%, centred ---
         GameObject btnGO = new GameObject("RestartBtn");
         btnGO.transform.SetParent(box.transform, false);
         RectTransform btnRect = btnGO.AddComponent<RectTransform>();
@@ -1558,12 +1874,7 @@ public class MoneyManager : MonoBehaviour
         Image btnImg = btnGO.AddComponent<Image>();
         btnImg.color = new Color(0.2f, 0.6f, 0.85f);
         Button restartBtn = btnGO.AddComponent<Button>();
-        ColorBlock cb = restartBtn.colors;
-        cb.normalColor      = new Color(0.2f,  0.6f,  0.85f);
-        cb.highlightedColor = new Color(0.3f,  0.75f, 1.0f);
-        cb.pressedColor     = new Color(0.15f, 0.45f, 0.65f);
-        restartBtn.colors = cb;
-        restartBtn.onClick.AddListener(ResetLifeStats);
+        restartBtn.onClick.AddListener(RestartLifeSimulation);
 
         GameObject btnLbl = new GameObject("Label");
         btnLbl.transform.SetParent(btnGO.transform, false);
@@ -1579,6 +1890,69 @@ public class MoneyManager : MonoBehaviour
         btnTxt.color = Color.white;
 
         retirementModal.SetActive(false);
+    }
+
+    private void BuildGameOverModal(Transform parent)
+    {
+        gameOverModal = new GameObject("GameOver_Modal");
+        gameOverModal.transform.SetParent(parent, false);
+        RectTransform goRect = gameOverModal.AddComponent<RectTransform>();
+        goRect.anchorMin = Vector2.zero;
+        goRect.anchorMax = Vector2.one;
+        goRect.offsetMin = Vector2.zero;
+        goRect.offsetMax = Vector2.zero;
+
+        Image backdrop = gameOverModal.AddComponent<Image>();
+        backdrop.color = new Color(0f, 0f, 0f, 0.95f);
+
+        GameObject box = new GameObject("GameOverBox");
+        box.transform.SetParent(gameOverModal.transform, false);
+        RectTransform boxRect = box.AddComponent<RectTransform>();
+        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+        boxRect.pivot = new Vector2(0.5f, 0.5f);
+        boxRect.sizeDelta = new Vector2(700, 440);
+        Image boxImg = box.AddComponent<Image>();
+        boxImg.color = new Color(0.15f, 0.10f, 0.10f, 1f);
+
+        GameObject textGO = new GameObject("ReasonText");
+        textGO.transform.SetParent(box.transform, false);
+        RectTransform textRect = textGO.AddComponent<RectTransform>();
+        textRect.anchorMin = new Vector2(0f, 0.25f);
+        textRect.anchorMax = new Vector2(1f, 1f);
+        textRect.offsetMin = new Vector2(30, 10);
+        textRect.offsetMax = new Vector2(-30, -20);
+        gameOverReasonText = textGO.AddComponent<TextMeshProUGUI>();
+        gameOverReasonText.fontSize = 17;
+        gameOverReasonText.alignment = TextAlignmentOptions.Center;
+        gameOverReasonText.enableWordWrapping = true;
+
+        GameObject btnGO = new GameObject("RestartBtn");
+        btnGO.transform.SetParent(box.transform, false);
+        RectTransform btnRect = btnGO.AddComponent<RectTransform>();
+        btnRect.anchorMin = new Vector2(0.25f, 0.05f);
+        btnRect.anchorMax = new Vector2(0.75f, 0.20f);
+        btnRect.offsetMin = Vector2.zero;
+        btnRect.offsetMax = Vector2.zero;
+        Image btnImg = btnGO.AddComponent<Image>();
+        btnImg.color = new Color(0.8f, 0.2f, 0.2f);
+        Button restartBtn = btnGO.AddComponent<Button>();
+        restartBtn.onClick.AddListener(RestartLifeSimulation);
+
+        GameObject btnLbl = new GameObject("Label");
+        btnLbl.transform.SetParent(btnGO.transform, false);
+        RectTransform lblRect = btnLbl.AddComponent<RectTransform>();
+        lblRect.anchorMin = Vector2.zero;
+        lblRect.anchorMax = Vector2.one;
+        lblRect.offsetMin = Vector2.zero;
+        lblRect.offsetMax = Vector2.zero;
+        TextMeshProUGUI btnTxt = btnLbl.AddComponent<TextMeshProUGUI>();
+        btnTxt.text = "<b>Try Again</b>";
+        btnTxt.fontSize = 18;
+        btnTxt.alignment = TextAlignmentOptions.Center;
+        btnTxt.color = Color.white;
+
+        gameOverModal.SetActive(false);
     }
 
     private Button CreateButton(Transform parent, string label, Color bgColor, UnityEngine.Events.UnityAction onClick)
@@ -1606,7 +1980,7 @@ public class MoneyManager : MonoBehaviour
         tr.offsetMax = Vector2.zero;
 
         TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
-        txt.fontSize = 18;
+        txt.fontSize = 16;
         txt.text = $"<b>{label}</b>";
         txt.alignment = TextAlignmentOptions.Center;
         txt.color = Color.white;
@@ -1614,29 +1988,21 @@ public class MoneyManager : MonoBehaviour
         return btn;
     }
 
-    // =========================================================================
-    // PROCEDURAL AUDIO SYNTHESIZER
-    // =========================================================================
-
-    public enum SoundType { Click, CashDing, Chime, Tick, Heartbeat, ErrorBuzzer, DecadeFanfare }
-
     private void InitializeAudio()
     {
         audioSource = gameObject.AddComponent<AudioSource>();
         audioSource.playOnAwake = false;
-        audioSource.spatialBlend = 0f; // 2D Sound
+        audioSource.spatialBlend = 0f;
     }
 
     public void PlayProceduralSound(SoundType type)
     {
         if (audioSource == null) return;
-
         AudioClip clip = GenerateSoundClip(type);
-        if (clip != null)
-        {
-            audioSource.PlayOneShot(clip);
-        }
+        if (clip != null) audioSource.PlayOneShot(clip);
     }
+
+    public enum SoundType { Click, CashDing, Chime, Tick, Heartbeat, ErrorBuzzer, DecadeFanfare }
 
     private AudioClip GenerateSoundClip(SoundType type)
     {
@@ -1655,7 +2021,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = Mathf.Sin(2f * Mathf.PI * 1200f * t) * (1f - (t / duration)) * 0.25f;
                 }
                 break;
-
             case SoundType.CashDing:
                 duration = 0.35f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1666,7 +2031,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = wave * (1f - (t / duration)) * 0.3f;
                 }
                 break;
-
             case SoundType.Chime:
                 duration = 0.4f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1677,7 +2041,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = wave * Mathf.Exp(-t * 8f) * 0.35f;
                 }
                 break;
-
             case SoundType.Tick:
                 duration = 0.05f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1687,7 +2050,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = (UnityEngine.Random.value * 2f - 1f) * (1f - (t / duration)) * 0.15f;
                 }
                 break;
-
             case SoundType.Heartbeat:
                 duration = 0.25f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1698,7 +2060,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = Mathf.Sin(2f * Mathf.PI * 75f * t) * env * 0.5f;
                 }
                 break;
-
             case SoundType.ErrorBuzzer:
                 duration = 0.3f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1709,7 +2070,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = square * (1f - (t / duration)) * 0.25f;
                 }
                 break;
-
             case SoundType.DecadeFanfare:
                 duration = 0.8f;
                 samples = new float[(int)(sampleRate * duration)];
@@ -1721,7 +2081,6 @@ public class MoneyManager : MonoBehaviour
                     samples[i] = Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.35f;
                 }
                 break;
-
             default:
                 return null;
         }

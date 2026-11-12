@@ -11,14 +11,12 @@ using TMPro;
 /// Bank Manager script for Caspian.
 /// 
 /// Key Updates:
-/// 1. Replaced all emoji/box glyphs with clean text "AU" for currency (e.g. AU 50,000). No more broken boxes!
-/// 2. Clean visual layout separation:
-///    - Heading text (Title, subtitle, Deposit amount (AU), and Live Available Balance / Warning) sits ABOVE the input field.
-///    - InputField sits in the middle.
-///    - Calculation text (Duration checkboxes, principal, and return calculations) sits BELOW the input field with NO duplicate title.
-/// 3. Handled across all 3 products: Fixed Deposit, Personal Loan, and Emergency Fund.
-/// 4. Clickable checkboxes [X] directly inside the calculation text.
-/// 5. Automatically cleans up any old duration buttons.
+/// 1. Replaced all emoji/box glyphs with clean text "AU" for currency (e.g. AU 50,000).
+/// 2. Loan terms of 10, 20, or 30 years mapped to 1, 2, or 3 game cycles with split cycle installments.
+/// 3. Enforces a single active loan limit at a time.
+/// 4. Disables the Loan button permanently if the player's credit score drops below 50.
+/// 5. Syncs Status & Recents table persistently with MoneyManager across scene loads, tracking active loan status,
+///    remaining cycles, credit score changes, and installment payment history.
 /// </summary>
 public class BankManager : MonoBehaviour
 {
@@ -32,6 +30,11 @@ public class BankManager : MonoBehaviour
     public GameObject statusTablePanel; // "Status table and new application"
     public GameObject applicationPanel;   // "Application"
 
+    [Header("Optional Explicit Button References (Auto-Wired if Null)")]
+    public Button mainLoanButton;
+    public Button statusCreateNewButton;
+    public Button applicationConfirmButton;
+
     [Header("Dashboard UI (Text Mesh Pro)")]
     public TextMeshProUGUI creditScoreText;
     public TextMeshProUGUI ageText;
@@ -43,9 +46,9 @@ public class BankManager : MonoBehaviour
     public TextMeshProUGUI recentsAndStatusText; // Formatted ledger / table
 
     [Header("Application UI & Inputs")]
-    public TextMeshProUGUI applicationHeaderLabel; // Sits ABOVE input field (Title, Subtitle, Deposit amount, Live balance)
-    public TMP_InputField amountInputField;       // Sits in the MIDDLE (user types custom amount here)
-    public TextMeshProUGUI dynamicCalculationText; // Sits BELOW input field (Duration checkboxes & calculations ONLY)
+    public TextMeshProUGUI applicationHeaderLabel; // Sits ABOVE input field
+    public TMP_InputField amountInputField;       // Sits in the MIDDLE
+    public TextMeshProUGUI dynamicCalculationText; // Sits BELOW input field
 
     [Header("Player Financial Stats")]
     public int creditScore = 780;
@@ -57,7 +60,7 @@ public class BankManager : MonoBehaviour
     public int selectedDurationIndex = 0; // Default to 10 yrs
 
     [Header("Currency Symbol")]
-    public string currencySymbol = "AU"; // Uses AU as requested (no emoji, no boxes)
+    public string currencySymbol = "AU";
 
     // Transaction Record
     [System.Serializable]
@@ -67,11 +70,12 @@ public class BankManager : MonoBehaviour
         public float amount;
         public int durationYears;
         public float interestRate;
-        public float calculatedValue; // Maturity or EMI
+        public float calculatedValue; // Maturity, Cycle Installment, or Coverage
         public string status;
+        public string details;
         public string timestamp;
 
-        public BankTransaction(ProductType prod, float amt, int tenure, float rate, float calcVal, string stat)
+        public BankTransaction(ProductType prod, float amt, int tenure, float rate, float calcVal, string stat, string det = "", string time = "Just Now")
         {
             product = prod;
             amount = amt;
@@ -79,7 +83,8 @@ public class BankManager : MonoBehaviour
             interestRate = rate;
             calculatedValue = calcVal;
             status = stat;
-            timestamp = "Just Now";
+            details = det;
+            timestamp = time;
         }
     }
 
@@ -107,11 +112,15 @@ public class BankManager : MonoBehaviour
     private void OnEnable()
     {
         MoneyManager.OnMoneyChanged += HandleCentralMoneyChanged;
+        MoneyManager.OnCreditScoreChanged += HandleCentralCreditScoreChanged;
+        MoneyManager.OnLoanStateUpdated += HandleCentralLoanStateUpdated;
     }
 
     private void OnDisable()
     {
         MoneyManager.OnMoneyChanged -= HandleCentralMoneyChanged;
+        MoneyManager.OnCreditScoreChanged -= HandleCentralCreditScoreChanged;
+        MoneyManager.OnLoanStateUpdated -= HandleCentralLoanStateUpdated;
     }
 
     private void HandleCentralMoneyChanged(float newMoney)
@@ -120,12 +129,27 @@ public class BankManager : MonoBehaviour
         UpdateDashboardUI();
     }
 
+    private void HandleCentralCreditScoreChanged(int newCreditScore)
+    {
+        creditScore = newCreditScore;
+        UpdateDashboardUI();
+        UpdateLoanButtonAvailability();
+    }
+
+    private void HandleCentralLoanStateUpdated()
+    {
+        LoadPersistentDataFromMoneyManager();
+        UpdateDashboardUI();
+        UpdateLoanButtonAvailability();
+        if (statusTablePanel != null && statusTablePanel.activeSelf)
+        {
+            UpdateStatusTableContent();
+        }
+    }
+
     void Start()
     {
-        if (MoneyManager.Instance != null)
-        {
-            bankBalance = MoneyManager.Instance.CurrentMoney;
-        }
+        LoadPersistentDataFromMoneyManager();
         RemoveDurationButtons();
         AutoWireSceneButtons();
         SetupTMPLinkHandler();
@@ -133,6 +157,7 @@ public class BankManager : MonoBehaviour
 
         ShowBankMain();
         UpdateDashboardUI();
+        UpdateLoanButtonAvailability();
 
         if (amountInputField != null)
         {
@@ -142,8 +167,65 @@ public class BankManager : MonoBehaviour
 
     void Update()
     {
-        // Keep dashboard texts up to date
         UpdateDashboardUI();
+        UpdateLoanButtonAvailability();
+    }
+
+    // =========================================================================
+    // PERSISTENCE SYNC WITH MONEYMANAGER
+    // =========================================================================
+
+    private void LoadPersistentDataFromMoneyManager()
+    {
+        if (MoneyManager.Instance == null) return;
+
+        bankBalance = MoneyManager.Instance.CurrentMoney;
+        age = MoneyManager.Instance.CurrentAge;
+        creditScore = MoneyManager.Instance.CurrentCreditScore;
+        activeLoanAmount = MoneyManager.Instance.HasActiveLoan ? MoneyManager.Instance.ActiveLoanRemainingBalance : 0f;
+
+        if (MoneyManager.Instance.HasSavedBankData)
+        {
+            activeFdAmount = MoneyManager.Instance.SavedActiveFdAmount;
+            activeEmergencyAmount = MoneyManager.Instance.SavedActiveEmergencyAmount;
+
+            fdHistory.Clear();
+            foreach (var r in MoneyManager.Instance.SavedFdHistory)
+            {
+                fdHistory.Add(new BankTransaction((ProductType)r.product, r.amount, r.durationYears, r.interestRate, r.calculatedValue, r.status, r.details, r.timestamp));
+            }
+
+            loanHistory.Clear();
+            foreach (var r in MoneyManager.Instance.SavedLoanHistory)
+            {
+                loanHistory.Add(new BankTransaction((ProductType)r.product, r.amount, r.durationYears, r.interestRate, r.calculatedValue, r.status, r.details, r.timestamp));
+            }
+
+            emergencyHistory.Clear();
+            foreach (var r in MoneyManager.Instance.SavedEmergencyHistory)
+            {
+                emergencyHistory.Add(new BankTransaction((ProductType)r.product, r.amount, r.durationYears, r.interestRate, r.calculatedValue, r.status, r.details, r.timestamp));
+            }
+        }
+    }
+
+    private void SavePersistentDataToMoneyManager()
+    {
+        if (MoneyManager.Instance == null) return;
+
+        List<MoneyManager.BankRecord> fdRecs = new List<MoneyManager.BankRecord>();
+        foreach (var tx in fdHistory)
+            fdRecs.Add(new MoneyManager.BankRecord((int)tx.product, tx.amount, tx.durationYears, tx.interestRate, tx.calculatedValue, tx.status, tx.details, tx.timestamp));
+
+        List<MoneyManager.BankRecord> loanRecs = new List<MoneyManager.BankRecord>();
+        foreach (var tx in loanHistory)
+            loanRecs.Add(new MoneyManager.BankRecord((int)tx.product, tx.amount, tx.durationYears, tx.interestRate, tx.calculatedValue, tx.status, tx.details, tx.timestamp));
+
+        List<MoneyManager.BankRecord> emgRecs = new List<MoneyManager.BankRecord>();
+        foreach (var tx in emergencyHistory)
+            emgRecs.Add(new MoneyManager.BankRecord((int)tx.product, tx.amount, tx.durationYears, tx.interestRate, tx.calculatedValue, tx.status, tx.details, tx.timestamp));
+
+        MoneyManager.Instance.SaveBankState(fdRecs, loanRecs, emgRecs, activeFdAmount, activeEmergencyAmount);
     }
 
     // =========================================================================
@@ -171,9 +253,6 @@ public class BankManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Removes any previous floating duration selector button container so only the checkboxes remain.
-    /// </summary>
     [ContextMenu("Remove Old Duration Buttons")]
     public void RemoveDurationButtons()
     {
@@ -184,6 +263,73 @@ public class BankManager : MonoBehaviour
             {
                 if (Application.isPlaying) Destroy(existing.gameObject);
                 else DestroyImmediate(existing.gameObject);
+            }
+        }
+    }
+
+    // =========================================================================
+    // LOAN BUTTON RESTRICTIONS (CREDIT SCORE < 50 & ACTIVE LOAN CHECK)
+    // =========================================================================
+
+    public void UpdateLoanButtonAvailability()
+    {
+        bool isBarred = MoneyManager.Instance != null
+            ? MoneyManager.Instance.IsPermanentlyBarredFromLoans
+            : (creditScore < 50);
+
+        bool hasActiveLoan = MoneyManager.Instance != null
+            ? MoneyManager.Instance.HasActiveLoan
+            : (activeLoanAmount > 0f);
+
+        // 1. Main Bank Panel Loan Button: Permanently disabled if credit score < 50
+        if (mainLoanButton == null && bankMainPanel != null)
+        {
+            mainLoanButton = FindButtonByName(bankMainPanel, "Loan");
+        }
+
+        if (mainLoanButton != null)
+        {
+            mainLoanButton.interactable = !isBarred;
+            TextMeshProUGUI btnText = mainLoanButton.GetComponentInChildren<TextMeshProUGUI>();
+            if (btnText != null && isBarred)
+            {
+                btnText.text = "Loan (Locked: Credit < 50)";
+            }
+        }
+
+        // 2. Status Table "Create New / Apply" Button when viewing Loan tab
+        if (statusCreateNewButton == null && statusTablePanel != null)
+        {
+            statusCreateNewButton = FindButtonByName(statusTablePanel, "Create New", "Apply");
+        }
+
+        if (statusCreateNewButton != null)
+        {
+            if (currentProduct == ProductType.Loan)
+            {
+                statusCreateNewButton.interactable = !isBarred && !hasActiveLoan;
+            }
+            else
+            {
+                statusCreateNewButton.interactable = true;
+            }
+        }
+
+        // 3. Application Screen Confirm Button when viewing Loan tab
+        if (applicationConfirmButton == null && applicationPanel != null)
+        {
+            applicationConfirmButton = FindButtonByName(applicationPanel, "Create New", "Apply");
+        }
+
+        if (applicationConfirmButton != null)
+        {
+            if (currentProduct == ProductType.Loan)
+            {
+                applicationConfirmButton.interactable = !isBarred && !hasActiveLoan;
+            }
+            else
+            {
+                applicationConfirmButton.interactable = true;
             }
         }
     }
@@ -200,27 +346,50 @@ public class BankManager : MonoBehaviour
 
         transactionFeedbackMessage = "";
         UpdateDashboardUI();
+        UpdateLoanButtonAvailability();
     }
 
     public void OpenStatusTable(int productIndex)
     {
         currentProduct = (ProductType)productIndex;
 
-        // Default duration index per product
-        if (currentProduct == ProductType.FD) selectedDurationIndex = 2; // 5 years
-        else if (currentProduct == ProductType.Loan) selectedDurationIndex = 1; // 3 years
-        else selectedDurationIndex = 1; // 3 months
+        // Prevent opening Loan section if permanently barred due to credit score < 50
+        if (currentProduct == ProductType.Loan && MoneyManager.Instance != null && MoneyManager.Instance.IsPermanentlyBarredFromLoans)
+        {
+            UpdateLoanButtonAvailability();
+            return;
+        }
+
+        // Default duration index per product (0 = 10 yrs, 1 = 20 yrs, 2 = 30 yrs)
+        if (currentProduct == ProductType.FD) selectedDurationIndex = 0; // 10 years
+        else if (currentProduct == ProductType.Loan) selectedDurationIndex = 0; // 10 years (1 cycle)
+        else selectedDurationIndex = 1; // 2 months
 
         if (bankMainPanel != null) bankMainPanel.SetActive(false);
         if (statusTablePanel != null) statusTablePanel.SetActive(true);
         if (applicationPanel != null) applicationPanel.SetActive(false);
 
         transactionFeedbackMessage = "";
+        LoadPersistentDataFromMoneyManager();
         UpdateStatusTableContent();
+        UpdateLoanButtonAvailability();
     }
 
     public void OpenApplicationScreen()
     {
+        if (currentProduct == ProductType.Loan)
+        {
+            bool isBarred = MoneyManager.Instance != null && MoneyManager.Instance.IsPermanentlyBarredFromLoans;
+            bool hasLoan = MoneyManager.Instance != null && MoneyManager.Instance.HasActiveLoan;
+
+            if (isBarred || hasLoan)
+            {
+                UpdateStatusTableContent();
+                UpdateLoanButtonAvailability();
+                return;
+            }
+        }
+
         if (statusTablePanel != null) statusTablePanel.SetActive(false);
         if (applicationPanel != null) applicationPanel.SetActive(true);
 
@@ -228,7 +397,6 @@ public class BankManager : MonoBehaviour
         ConfigureHeaderLayout();
         transactionFeedbackMessage = "";
 
-        // Pre-fill input field with default requested amounts
         if (amountInputField != null)
         {
             switch (currentProduct)
@@ -237,7 +405,7 @@ public class BankManager : MonoBehaviour
                     amountInputField.text = activeFdAmount > 0 ? activeFdAmount.ToString("F0") : "100";
                     break;
                 case ProductType.Loan:
-                    amountInputField.text = activeLoanAmount > 0 ? activeLoanAmount.ToString("F0") : "500";
+                    amountInputField.text = "500";
                     break;
                 case ProductType.EmergencyFund:
                     amountInputField.text = activeEmergencyAmount > 0 ? activeEmergencyAmount.ToString("F0") : "50";
@@ -246,6 +414,7 @@ public class BankManager : MonoBehaviour
         }
 
         UpdateDynamicCalculations();
+        UpdateLoanButtonAvailability();
     }
 
     public void BackFromApplication()
@@ -254,7 +423,9 @@ public class BankManager : MonoBehaviour
         if (statusTablePanel != null) statusTablePanel.SetActive(true);
 
         transactionFeedbackMessage = "";
+        LoadPersistentDataFromMoneyManager();
         UpdateStatusTableContent();
+        UpdateLoanButtonAvailability();
     }
 
     // =========================================================================
@@ -265,7 +436,6 @@ public class BankManager : MonoBehaviour
     {
         selectedDurationIndex = Mathf.Clamp(index, 0, 2);
 
-        // If Emergency Fund, selecting tier updates default amount to 1 mo, 2 mo, or 3 mo
         if (currentProduct == ProductType.EmergencyFund && amountInputField != null)
         {
             if (selectedDurationIndex == 0) amountInputField.text = "50";
@@ -287,12 +457,18 @@ public class BankManager : MonoBehaviour
         {
             bankBalance = MoneyManager.Instance.CurrentMoney;
             age = MoneyManager.Instance.CurrentAge;
+            creditScore = MoneyManager.Instance.CurrentCreditScore;
+            activeLoanAmount = MoneyManager.Instance.HasActiveLoan ? MoneyManager.Instance.ActiveLoanRemainingBalance : 0f;
         }
 
-        // Net worth accounts for liquid cash, active deposits, and outstanding debts
         netWorth = bankBalance + activeFdAmount + activeEmergencyAmount - activeLoanAmount;
 
-        if (creditScoreText != null) creditScoreText.text = creditScore.ToString();
+        if (creditScoreText != null)
+        {
+            creditScoreText.text = creditScore < 50
+                ? $"<color=#FF1744><b>{creditScore} (BARRED)</b></color>"
+                : creditScore.ToString();
+        }
         if (ageText != null) ageText.text = age.ToString();
         if (netWorthText != null) netWorthText.text = FormatMoney(netWorth);
         if (bankBalanceText != null) bankBalanceText.text = FormatMoney(bankBalance);
@@ -300,6 +476,8 @@ public class BankManager : MonoBehaviour
 
     public void UpdateStatusTableContent()
     {
+        LoadPersistentDataFromMoneyManager();
+
         // 1. Definition Text
         if (definitionText != null)
         {
@@ -314,7 +492,7 @@ public class BankManager : MonoBehaviour
                 case ProductType.Loan:
                     definitionText.text =
                         "<size=115%><b><color=#FFE082>What is a Personal Loan?</color></b></size>\n" +
-                        "<color=#E0F2F1>A Personal Loan provides immediate liquid capital based on your credit score, repayable over structured monthly EMIs with a fixed interest rate.</color>";
+                        "<color=#E0F2F1>Provides immediate capital repaid across game cycles (10 yrs = 1 cycle, 20 yrs = 2 cycles, 30 yrs = 3 cycles). Only one active loan is allowed at a time. Missing a cycle payment causes Game Over.</color>";
                     break;
 
                 case ProductType.EmergencyFund:
@@ -339,7 +517,7 @@ public class BankManager : MonoBehaviour
 
                     if (fdHistory.Count == 0)
                     {
-                        fdTable += "<i><color=#40484d>No deposits recorded yet. Apply below to start earning guaranteed interest!</color></i>\n";
+                        fdTable += "<i><color=#B0BEC5>No deposits recorded yet. Apply below to start earning guaranteed interest!</color></i>\n";
                     }
                     else
                     {
@@ -357,28 +535,62 @@ public class BankManager : MonoBehaviour
                     break;
 
                 case ProductType.Loan:
+                    bool hasLoan = MoneyManager.Instance != null && MoneyManager.Instance.HasActiveLoan;
+                    bool isBarred = MoneyManager.Instance != null && MoneyManager.Instance.IsPermanentlyBarredFromLoans;
+
+                    string activeLoanHeader = "";
+                    if (isBarred)
+                    {
+                        activeLoanHeader = $"<color=#FF1744><b>⛔ LOAN ACCESS PERMANENTLY REVOKED (Credit Score: {creditScore} < 50)</b></color>\n";
+                    }
+                    else if (hasLoan)
+                    {
+                        float remBal = MoneyManager.Instance.ActiveLoanRemainingBalance;
+                        float instAmt = MoneyManager.Instance.CurrentInstallmentAmount;
+                        int remCyc = MoneyManager.Instance.LoanCyclesRemaining;
+                        int totCyc = MoneyManager.Instance.LoanTotalCycles;
+                        string paidFlag = MoneyManager.Instance.HasPaidInstallmentThisCycle ? "<color=#00E676>PAID THIS CYCLE</color>" : "<color=#FFD54F>DUE THIS CYCLE</color>";
+
+                        activeLoanHeader =
+                            $"<color=#FFB74D><b>ACTIVE LOAN:</b></color> Remaining Balance: <b>{FormatMoney(remBal)}</b>  |  " +
+                            $"Installment: <b>{FormatMoney(instAmt)}/cycle</b>  |  " +
+                            $"Remaining Cycles: <b>{remCyc}/{totCyc}</b> ({paidFlag})\n";
+                    }
+                    else
+                    {
+                        activeLoanHeader = $"<color=#69F0AE><b>ELIGIBLE FOR LOAN:</b></color> No active loan  |  Credit Score: <b>{creditScore}</b>\n";
+                    }
+
                     string loanTable =
-                        "<b><size=115%><color=#FFF9C4>RECENT LOAN TRANSACTIONS & STATUS TABLE</color></size></b>\n" +
-                        "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n" +
-                        "<b><color=#E0F2F1>Product Type</color></b>       │ <b><color=#E0F2F1>Loan Amount</color></b>   │ <b><color=#E0F2F1>Tenure</color></b>    │ <b><color=#E0F2F1>Monthly EMI</color></b>    │ <b><color=#E0F2F1>Status</color></b>\n" +
-                        "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n";
+                        "<b><size=115%><color=#FFF9C4>LOAN STATUS, CREDIT LOG & PAYMENT HISTORY</color></size></b>\n" +
+                        activeLoanHeader +
+                        "<color=#80CBC4>───────────────────────────────────────────────────────────────────────</color>\n" +
+                        "<b><color=#E0F2F1>Amount</color></b>      │ <b><color=#E0F2F1>Term</color></b>    │ <b><color=#E0F2F1>Installment/Bal</color></b> │ <b><color=#E0F2F1>Status</color></b>           │ <b><color=#E0F2F1>Details / Credit</color></b>\n" +
+                        "<color=#80CBC4>───────────────────────────────────────────────────────────────────────</color>\n";
 
                     if (loanHistory.Count == 0)
                     {
-                        loanTable += "<i><color=#40484d>No loan records found. Apply below to request funding based on credit score.</color></i>\n";
+                        loanTable += "<i><color=#B0BEC5>No loan records found. Apply below to request funding based on your credit score.</color></i>\n";
                     }
                     else
                     {
                         foreach (var tx in loanHistory)
                         {
-                            string statusColor = tx.status == "DISBURSED" ? "#FFB74D" : "#00E676";
-                            loanTable += $"Personal Loan      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
+                            string statusColor = "#FFB74D";
+                            if (tx.status.Contains("PAID") || tx.status.Contains("FINAL")) statusColor = "#00E676";
+                            else if (tx.status.Contains("DISMISSED") || tx.status.Contains("DEFAULT")) statusColor = "#FF5252";
+
+                            int cycles = tx.durationYears <= 10 ? 1 : (tx.durationYears <= 20 ? 2 : 3);
+                            string termLabel = $"{tx.durationYears}y/{cycles}c";
+                            string detailStr = string.IsNullOrEmpty(tx.details) ? tx.timestamp : tx.details;
+
+                            loanTable += $"{FormatMoney(tx.amount),-11} │ {termLabel,-7} │ {FormatMoney(tx.calculatedValue),-15} │ <color={statusColor}><b>{tx.status,-16}</b></color> │ {detailStr}\n";
                         }
                     }
 
                     loanTable +=
-                        "<color=#80CBC4>─────────────────────────────────────────────────────────────</color>\n" +
-                        $"<color=#B2DFDB><i>Active Borrowing: {FormatMoney(activeLoanAmount)}  |  Interest: 10% p.a.</i></color>";
+                        "<color=#80CBC4>───────────────────────────────────────────────────────────────────────</color>\n" +
+                        $"<color=#B2DFDB><i>Remaining Loan Debt: {FormatMoney(activeLoanAmount)}  |  Credit Score: {creditScore}  |  Limit: 1 Active Loan</i></color>";
                     recentsAndStatusText.text = loanTable;
                     break;
 
@@ -391,7 +603,7 @@ public class BankManager : MonoBehaviour
 
                     if (emergencyHistory.Count == 0)
                     {
-                        emgTable += "<i><color=#40484d>No emergency reserves deposited yet. Save cash to protect against burnout & crises.</color></i>\n";
+                        emgTable += "<i><color=#B0BEC5>No emergency reserves deposited yet. Save cash to protect against burnout & crises.</color></i>\n";
                     }
                     else
                     {
@@ -425,35 +637,27 @@ public class BankManager : MonoBehaviour
         if (MoneyManager.Instance != null)
         {
             bankBalance = MoneyManager.Instance.CurrentMoney;
+            creditScore = MoneyManager.Instance.CurrentCreditScore;
         }
 
         float inputVal = 0f;
         if (amountInputField != null)
         {
-            string clean = amountInputField.text.Replace("AU", "").Replace("₹", "").Replace("🪙", "").Replace(",", "").Trim();
+            string clean = amountInputField.text.Replace("AU", "").Replace(",", "").Trim();
             float.TryParse(clean, out inputVal);
         }
 
-        // Live Balance Check
-        bool isInsufficient = false;
         string balanceStatusLine = "";
-
         if (currentProduct == ProductType.FD || currentProduct == ProductType.EmergencyFund)
         {
-            float targetAmount = inputVal;
-            if (targetAmount > bankBalance)
-            {
-                isInsufficient = true;
-                balanceStatusLine = $"<color=#FF5252><b>⚠️ Insufficient Balance! (Available: {FormatMoney(bankBalance)})</b></color>";
-            }
+            if (inputVal > bankBalance)
+                balanceStatusLine = $"<color=#FF5252><b>Insufficient Balance! (Available: {FormatMoney(bankBalance)})</b></color>";
             else
-            {
                 balanceStatusLine = $"<color=#A7FFEB>Available Bank Balance: {FormatMoney(bankBalance)}</color>";
-            }
         }
         else
         {
-            balanceStatusLine = $"<color=#A7FFEB>Current Bank Balance: {FormatMoney(bankBalance)}</color>";
+            balanceStatusLine = $"<color=#A7FFEB>Current Bank Balance: {FormatMoney(bankBalance)}  |  Credit Score: {creditScore}</color>";
         }
 
         if (!string.IsNullOrEmpty(transactionFeedbackMessage))
@@ -461,16 +665,14 @@ public class BankManager : MonoBehaviour
             balanceStatusLine = transactionFeedbackMessage;
         }
 
-        // Checkbox styling (Pure ASCII: [X] and [  ])
-        string checkedBox = "<color=#00E676><b>[X]</b></color>"; // Green check
-        string uncheck = "<color=#B0BEC5><b>[  ]</b></color>";    // Silver box
+        string checkedBox = "<color=#00E676><b>[X]</b></color>";
+        string uncheck = "<color=#B0BEC5><b>[  ]</b></color>";
 
         switch (currentProduct)
         {
             case ProductType.FD:
                 if (inputVal <= 0) inputVal = activeFdAmount > 0 ? activeFdAmount : 100f;
 
-                // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
                 {
                     applicationHeaderLabel.text =
@@ -480,7 +682,6 @@ public class BankManager : MonoBehaviour
                         $"{balanceStatusLine}";
                 }
 
-                // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
                 int tenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
                 float rate = selectedDurationIndex == 0 ? 0.08f : (selectedDurationIndex == 1 ? 0.10f : 0.12f);
                 float simpleInterest = inputVal * rate * tenure;
@@ -505,44 +706,39 @@ public class BankManager : MonoBehaviour
                 break;
 
             case ProductType.Loan:
-                if (inputVal <= 0) inputVal = activeLoanAmount > 0 ? activeLoanAmount : 500f;
+                if (inputVal <= 0) inputVal = 500f;
 
-                // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
                 {
                     applicationHeaderLabel.text =
                         $"<size=125%><b><color=#FFFFFF>PERSONAL LOAN APPLICATION</color></b></size>\n" +
-                        $"<color=#E0F2F1>Apply for an instant personal loan based on your credit score.</color>\n" +
+                        $"<color=#E0F2F1>10 yrs = 1 cycle | 20 yrs = 2 cycles | 30 yrs = 3 cycles (Max 1 active loan)</color>\n" +
                         $"<color=#FFE082><b>Loan amount ({currencySymbol})</b></color>\n" +
                         $"{balanceStatusLine}";
                 }
 
-                // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
                 int loanYears = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
-                int loanMonths = loanYears * 12;
-                float annualRate = 0.10f;
-                float monthlyRate = annualRate / 12f;
+                int totalCycles = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 2 : 3);
+                float totalInterestRate = 0.10f * totalCycles; // 10% per cycle
+                float totalRepayment = inputVal * (1f + totalInterestRate);
+                float installmentPerCycle = totalRepayment / totalCycles;
 
-                float emiFactor = Mathf.Pow(1f + monthlyRate, loanMonths);
-                float monthlyEMI = inputVal * monthlyRate * emiFactor / (emiFactor - 1f);
-                float totalRepayment = monthlyEMI * loanMonths;
-
-                string lCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>10 Years (120 months)</b></color>" : $"{uncheck} <color=#E0E0E0>10 Years (120 months)</color>";
-                string lCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>20 Years (240 months)</b></color>" : $"{uncheck} <color=#E0E0E0>20 Years (240 months)</color>";
-                string lCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>30 Years (360 months)</b></color>" : $"{uncheck} <color=#E0E0E0>30 Years (360 months)</color>";
+                string lCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>10 Years (1 Cycle — Full repayment in 1 cycle)</b></color>" : $"{uncheck} <color=#E0E0E0>10 Years (1 Cycle)</color>";
+                string lCheck2 = selectedDurationIndex == 1 ? $"{checkedBox} <color=#FFFFFF><b>20 Years (2 Cycles — 2 split installments)</b></color>" : $"{uncheck} <color=#E0E0E0>20 Years (2 Cycles)</color>";
+                string lCheck3 = selectedDurationIndex == 2 ? $"{checkedBox} <color=#FFFFFF><b>30 Years (3 Cycles — 3 split installments)</b></color>" : $"{uncheck} <color=#E0E0E0>30 Years (3 Cycles)</color>";
 
                 if (dynamicCalculationText != null)
                 {
                     dynamicCalculationText.text =
-                        $"<b><color=#FFF9C4>Repayment duration (Click to Select)</color></b>\n" +
+                        $"<b><color=#FFF9C4>Repayment Term (Click to Select)</color></b>\n" +
                         $"<link=\"0\">{lCheck1}</link>\n" +
                         $"<link=\"1\">{lCheck2}</link>\n" +
                         $"<link=\"2\">{lCheck3}</link>\n\n" +
-                        $"<b><color=#CFD8DC>Interest rate</color></b>\n" +
-                        $"<color=#FFFFFF><b>10% p.a.</b></color>\n\n" +
-                        $"<b><color=#80D8FF>Monthly EMI</color></b>\n" +
-                        $"<size=125%><color=#FFD54F><b>{FormatMoney(monthlyEMI)}</b></color></size>\n\n" +
-                        $"<b><color=#CFD8DC>Total repayment</color></b>\n" +
+                        $"<b><color=#CFD8DC>Repayment Schedule</color></b>\n" +
+                        $"<color=#FFFFFF><b>{totalCycles} Cycle(s) ({loanYears} Years)</b></color>\n\n" +
+                        $"<b><color=#80D8FF>Installment Due Per Cycle</color></b>\n" +
+                        $"<size=125%><color=#FFD54F><b>{FormatMoney(installmentPerCycle)}</b></color></size>\n\n" +
+                        $"<b><color=#CFD8DC>Total Repayment (Principal + Interest)</color></b>\n" +
                         $"<size=120%><color=#FF8A80><b>{FormatMoney(totalRepayment)}</b></color></size>";
                 }
                 break;
@@ -550,7 +746,6 @@ public class BankManager : MonoBehaviour
             case ProductType.EmergencyFund:
                 if (inputVal <= 0) inputVal = activeEmergencyAmount > 0 ? activeEmergencyAmount : 50f;
 
-                // 1. HEADING (Above Input Field in applicationHeaderLabel)
                 if (applicationHeaderLabel != null)
                 {
                     applicationHeaderLabel.text =
@@ -560,7 +755,6 @@ public class BankManager : MonoBehaviour
                         $"{balanceStatusLine}";
                 }
 
-                // 2. CALCULATION ONLY (Below Input Field in dynamicCalculationText)
                 float monthsCovered = inputVal / MonthlyEssentialExpenses;
 
                 string eCheck1 = selectedDurationIndex == 0 ? $"{checkedBox} <color=#FFFFFF><b>1 Month  ({FormatMoney(50)})</b></color>" : $"{uncheck} <color=#E0E0E0>1 Month  ({FormatMoney(50)})</color>";
@@ -586,7 +780,7 @@ public class BankManager : MonoBehaviour
     }
 
     // =========================================================================
-    // CONFIRM TRANSACTION & WITHDRAWAL
+    // CONFIRM TRANSACTION
     // =========================================================================
 
     public void ConfirmApplication()
@@ -594,13 +788,13 @@ public class BankManager : MonoBehaviour
         float inputVal = 0f;
         if (amountInputField != null)
         {
-            string clean = amountInputField.text.Replace("AU", "").Replace("₹", "").Replace("🪙", "").Replace(",", "").Trim();
+            string clean = amountInputField.text.Replace("AU", "").Replace(",", "").Trim();
             float.TryParse(clean, out inputVal);
         }
 
         if (inputVal <= 0)
         {
-            ShowFeedback("<color=#FF5252><b>❌ Please enter a valid amount greater than 0!</b></color>");
+            ShowFeedback("<color=#FF5252><b>Please enter a valid amount greater than 0!</b></color>");
             return;
         }
 
@@ -620,41 +814,82 @@ public class BankManager : MonoBehaviour
                     {
                         MoneyManager.Instance.SpendMoney(inputVal);
                         MoneyManager.Instance.RegisterInvestment(inputVal, tenure, rate, maturity);
+                        MoneyManager.Instance.ModifyCreditScore(15, "Opened Fixed Deposit");
+                    }
+                    else
+                    {
+                        creditScore += 15;
                     }
 
                     netWorth += (maturity - inputVal);
-                    creditScore += 15;
-
-                    fdHistory.Insert(0, new BankTransaction(ProductType.FD, inputVal, tenure, rate * 100f, maturity, "ACTIVE"));
-                    Debug.Log($"[Bank] FD of {FormatMoney(inputVal)} opened for {tenure} years. Will mature with interest when decades pass!");
+                    fdHistory.Insert(0, new BankTransaction(ProductType.FD, inputVal, tenure, rate * 100f, maturity, "ACTIVE", "", $"Age {age}"));
+                    SavePersistentDataToMoneyManager();
                 }
                 else
                 {
-                    ShowFeedback($"<color=#FF1744><b>❌ Insufficient Balance! You have {FormatMoney(bankBalance)} available.</b></color>");
+                    ShowFeedback($"<color=#FF1744><b>Insufficient Balance! You have {FormatMoney(bankBalance)} available.</b></color>");
                     return;
                 }
                 break;
 
             case ProductType.Loan:
-                bankBalance += inputVal;
-                activeLoanAmount += inputVal;
-                if (MoneyManager.Instance != null)
+                // Enforce Credit Score >= 50 rule
+                if (MoneyManager.Instance != null && MoneyManager.Instance.IsPermanentlyBarredFromLoans)
                 {
-                    MoneyManager.Instance.AddMoney(inputVal);
+                    ShowFeedback("<color=#FF1744><b>Loan Denied: Your credit score is below 50. You are permanently barred from loans.</b></color>");
+                    UpdateLoanButtonAvailability();
+                    return;
+                }
+
+                // Enforce Single Active Loan rule
+                if (MoneyManager.Instance != null && MoneyManager.Instance.HasActiveLoan)
+                {
+                    ShowFeedback("<color=#FF1744><b>Loan Denied: You already have an active loan! Repay it before taking another.</b></color>");
+                    UpdateLoanButtonAvailability();
+                    return;
                 }
 
                 int loanTenure = selectedDurationIndex == 0 ? 10 : (selectedDurationIndex == 1 ? 20 : 30);
-                int months = loanTenure * 12;
-                float mRate = 0.10f / 12f;
-                float factor = Mathf.Pow(1f + mRate, months);
-                float emi = inputVal * mRate * factor / (factor - 1f);
-                float totalRepay = emi * months;
+                int totalCycles = selectedDurationIndex == 0 ? 1 : (selectedDurationIndex == 1 ? 2 : 3);
+                float totalInterestRate = 0.10f * totalCycles;
+                float totalRepay = inputVal * (1f + totalInterestRate);
+                float installmentPerCycle = totalRepay / totalCycles;
 
+                if (MoneyManager.Instance != null)
+                {
+                    bool registered = MoneyManager.Instance.RegisterLoan(inputVal, loanTenure, totalRepay);
+                    if (!registered)
+                    {
+                        ShowFeedback("<color=#FF1744><b>Unable to register loan. Check active loans or credit score.</b></color>");
+                        return;
+                    }
+
+                    MoneyManager.Instance.AddMoney(inputVal);
+                    MoneyManager.Instance.ModifyCreditScore(5, "Loan approved & disbursed");
+                    creditScore = MoneyManager.Instance.CurrentCreditScore;
+                }
+                else
+                {
+                    bankBalance += inputVal;
+                    creditScore += 5;
+                }
+
+                activeLoanAmount = totalRepay;
                 netWorth -= (totalRepay - inputVal);
-                creditScore += 5;
 
-                loanHistory.Insert(0, new BankTransaction(ProductType.Loan, inputVal, loanTenure, 10f, emi, "DISBURSED"));
-                Debug.Log($"[Bank] Loan of {FormatMoney(inputVal)} disbursed for {loanTenure} years.");
+                loanHistory.Insert(0, new BankTransaction(
+                    ProductType.Loan,
+                    inputVal,
+                    loanTenure,
+                    totalInterestRate * 100f,
+                    installmentPerCycle,
+                    "ACTIVE",
+                    $"{totalCycles}/{totalCycles} cycles left | Credit: {creditScore}",
+                    $"Age {age}"
+                ));
+
+                SavePersistentDataToMoneyManager();
+                Debug.Log($"[Bank] Loan of {FormatMoney(inputVal)} disbursed for {loanTenure} years ({totalCycles} cycle(s), {FormatMoney(installmentPerCycle)}/cycle).");
                 break;
 
             case ProductType.EmergencyFund:
@@ -665,27 +900,29 @@ public class BankManager : MonoBehaviour
                     if (MoneyManager.Instance != null)
                     {
                         MoneyManager.Instance.SpendMoney(inputVal);
+                        MoneyManager.Instance.ModifyCreditScore(15, "Funded Emergency Savings");
                     }
+                    else
+                    {
+                        creditScore += 15;
+                    }
+
                     float coverage = MonthlyEssentialExpenses > 0 ? (activeEmergencyAmount / MonthlyEssentialExpenses) : 1f;
-
                     netWorth += inputVal * 0.05f;
-                    creditScore += 15;
 
-                    emergencyHistory.Insert(0, new BankTransaction(ProductType.EmergencyFund, inputVal, (int)coverage, 0f, coverage, "ON TRACK"));
-                    Debug.Log($"[Bank] Emergency fund allocated {FormatMoney(inputVal)} ({coverage:F1} months).");
+                    emergencyHistory.Insert(0, new BankTransaction(ProductType.EmergencyFund, inputVal, (int)coverage, 0f, coverage, "ON TRACK", "", $"Age {age}"));
+                    SavePersistentDataToMoneyManager();
                 }
                 else
                 {
-                    ShowFeedback($"<color=#FF1744><b>❌ Insufficient Balance! You have {FormatMoney(bankBalance)} available.</b></color>");
+                    ShowFeedback($"<color=#FF1744><b>Insufficient Balance! You have {FormatMoney(bankBalance)} available.</b></color>");
                     return;
                 }
                 break;
         }
 
-        // All 3 dashboard values updated!
         UpdateDashboardUI();
-
-        // Return to Status Table where updated ledger shows immediately
+        UpdateLoanButtonAvailability();
         BackFromApplication();
     }
 
@@ -743,11 +980,11 @@ public class BankManager : MonoBehaviour
                 fdBtn.onClick.AddListener(() => OpenStatusTable(0));
             }
 
-            Button loanBtn = FindButtonByName(bankMainPanel, "Loan");
-            if (loanBtn != null && loanBtn.onClick.GetPersistentEventCount() == 0)
+            mainLoanButton = FindButtonByName(bankMainPanel, "Loan");
+            if (mainLoanButton != null && mainLoanButton.onClick.GetPersistentEventCount() == 0)
             {
-                loanBtn.onClick.RemoveAllListeners();
-                loanBtn.onClick.AddListener(() => OpenStatusTable(1));
+                mainLoanButton.onClick.RemoveAllListeners();
+                mainLoanButton.onClick.AddListener(() => OpenStatusTable(1));
             }
 
             Button emgBtn = FindButtonByName(bankMainPanel, "Emergency Funds", "Emergency");
@@ -768,11 +1005,11 @@ public class BankManager : MonoBehaviour
                 backBtn.onClick.AddListener(ShowBankMain);
             }
 
-            Button createBtn = FindButtonByName(statusTablePanel, "Create New", "Apply");
-            if (createBtn != null && createBtn.onClick.GetPersistentEventCount() == 0)
+            statusCreateNewButton = FindButtonByName(statusTablePanel, "Create New", "Apply");
+            if (statusCreateNewButton != null && statusCreateNewButton.onClick.GetPersistentEventCount() == 0)
             {
-                createBtn.onClick.RemoveAllListeners();
-                createBtn.onClick.AddListener(OpenApplicationScreen);
+                statusCreateNewButton.onClick.RemoveAllListeners();
+                statusCreateNewButton.onClick.AddListener(OpenApplicationScreen);
             }
         }
 
@@ -786,11 +1023,11 @@ public class BankManager : MonoBehaviour
                 backBtn.onClick.AddListener(BackFromApplication);
             }
 
-            Button applyBtn = FindButtonByName(applicationPanel, "Create New", "Apply");
-            if (applyBtn != null && applyBtn.onClick.GetPersistentEventCount() == 0)
+            applicationConfirmButton = FindButtonByName(applicationPanel, "Create New", "Apply");
+            if (applicationConfirmButton != null && applicationConfirmButton.onClick.GetPersistentEventCount() == 0)
             {
-                applyBtn.onClick.RemoveAllListeners();
-                applyBtn.onClick.AddListener(ConfirmApplication);
+                applicationConfirmButton.onClick.RemoveAllListeners();
+                applicationConfirmButton.onClick.AddListener(ConfirmApplication);
             }
         }
     }
@@ -831,7 +1068,6 @@ public class BankManager : MonoBehaviour
 
 /// <summary>
 /// Helper component that detects clicks on TextMeshPro link tags or lines (<link="id">text</link>).
-/// Enables clicking checkboxes directly in the text!
 /// </summary>
 public class TMPLinkHandler : MonoBehaviour, IPointerClickHandler
 {
@@ -851,7 +1087,6 @@ public class TMPLinkHandler : MonoBehaviour, IPointerClickHandler
     {
         if (textMesh == null) return;
 
-        // 1. Direct link intersection
         int linkIndex = TMP_TextUtilities.FindIntersectingLink(textMesh, eventData.position, null);
         if (linkIndex != -1)
         {
@@ -863,7 +1098,6 @@ public class TMPLinkHandler : MonoBehaviour, IPointerClickHandler
             }
         }
 
-        // 2. Line intersection fallback
         int lineIndex = TMP_TextUtilities.FindIntersectingLine(textMesh, eventData.position, null);
         if (lineIndex != -1 && textMesh.textInfo != null && lineIndex < textMesh.textInfo.lineInfo.Length)
         {

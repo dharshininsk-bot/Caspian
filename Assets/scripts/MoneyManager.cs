@@ -2035,7 +2035,7 @@ public class MoneyManager : MonoBehaviour
         hlg.childForceExpandHeight = false;
         hlg.childAlignment = TextAnchor.MiddleCenter;
 
-        Button payBtn = CreateButton(btnContainer.transform, "Pay 100 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
+        Button payBtn = CreateButton(btnContainer.transform, "Pay 200 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
         Button dismissBtn = CreateButton(btnContainer.transform, "Endure & Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissTherapist);
 
         payBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 210;

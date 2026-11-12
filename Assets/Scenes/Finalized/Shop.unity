@@ -4234,7 +4234,7 @@ GameObject:
   - component: {fileID: 2134109004}
   - component: {fileID: 2134109003}
   m_Layer: 5
-  m_Name: Home
+  m_Name: HomeButton
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

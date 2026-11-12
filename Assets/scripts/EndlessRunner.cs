@@ -750,7 +750,7 @@ public class EndlessRunner : MonoBehaviour
                 fontStyle = FontStyle.Bold
             };
             scoreStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(25, 20, 300, 50), "Apples: " + score, scoreStyle);
+            GUI.Label(new Rect(25, 60, 300, 50), "Apples: " + score, scoreStyle);
         }
     }
 }

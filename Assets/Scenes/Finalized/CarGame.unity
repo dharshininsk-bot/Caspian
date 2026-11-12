@@ -367,6 +367,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GameManager
   coins: 0
   hearts: 0
+  score: 0
   coinCountText: {fileID: 1324540186}
   heartCountText: {fileID: 1141776215}
   gameOverPanel: {fileID: 40241830}
@@ -2265,8 +2266,8 @@ MonoBehaviour:
   heartPrefab: {fileID: 7293439911882610563, guid: c85ad5d50077edd47a382ee864163e80, type: 3}
   dayY: 2
   nightY: 0.75
-  minSpawnInterval: 2.5
-  maxSpawnInterval: 3.5
+  minSpawnInterval: 0.6
+  maxSpawnInterval: 1.51
 --- !u!4 &2113701966
 Transform:
   m_ObjectHideFlags: 0

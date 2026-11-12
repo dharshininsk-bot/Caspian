@@ -25,7 +25,7 @@ using TMPro;
 /// 8. Retirement & Settlement: Calculated at Age 65 based on Wealth, Mental Wellbeing, Investment Acumen, and Work Ethic.
 /// 9. Thrill & Urgency: Red pulsing text, position jitters when time < 30s, and procedural sound synthesizer.
 /// 10. Modular Customization: Every panel has Sprite slots in the Inspector for easy user canvas image replacement.
-/// 11. Strictly Excludes: Sea and Platformer scenes (HUD is hidden and no money/spirit required).
+/// 11. Strictly Excludes: Sea, Platformer, and Intro scenes (HUD/Timer is hidden and disabled in Intro alone; no money/spirit required in Sea/Platformer).
 /// </summary>
 [DisallowMultipleComponent]
 public class MoneyManager : MonoBehaviour
@@ -323,7 +323,17 @@ public class MoneyManager : MonoBehaviour
     private void Start()
     {
         BuildPersistentUI();
-        RefreshSceneMoneyUI();
+
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (IsExcludedScene(activeScene))
+        {
+            if (hudContainer != null) hudContainer.SetActive(false);
+            CloseAllModals();
+        }
+        else
+        {
+            RefreshSceneMoneyUI();
+        }
     }
 
     private void Update()
@@ -340,6 +350,19 @@ public class MoneyManager : MonoBehaviour
 
         if (hudContainer != null && !hudContainer.activeSelf)
             hudContainer.SetActive(true);
+
+        // Timer is disabled in Intro scene alone
+        if (IsIntroScene(activeScene))
+        {
+            if (timerTransform != null && timerTransform.gameObject.activeSelf)
+                timerTransform.gameObject.SetActive(false);
+            return;
+        }
+        else
+        {
+            if (timerTransform != null && !timerTransform.gameObject.activeSelf)
+                timerTransform.gameObject.SetActive(true);
+        }
 
         if (!isDecadeRunning) return;
 
@@ -508,7 +531,7 @@ public class MoneyManager : MonoBehaviour
 
     /// <summary>
     /// Called when a mini-game ends. Each score point adds 1 spirit (no upper limit).
-    /// Applicable to: Platformer (apples), Sea (pearls), CarGame (score).
+    /// Applicable to: Platformer (apples), Sea (pearls), CarGame (hearts + coins).
     /// </summary>
     public void AddSpiritFromGame(int score)
     {
@@ -1066,11 +1089,18 @@ public class MoneyManager : MonoBehaviour
     // SCENE & DYNAMIC UI CONSTRUCTION
     // =========================================================================
 
+    public bool IsIntroScene(string sceneName)
+    {
+        if (string.IsNullOrEmpty(sceneName)) return false;
+        string s = sceneName.ToLowerInvariant();
+        return s.Equals("intro") || s.Contains("intro");
+    }
+
     public bool IsExcludedScene(string sceneName)
     {
         if (string.IsNullOrEmpty(sceneName)) return false;
         string s = sceneName.ToLowerInvariant();
-        return s.Contains("sea") || s.Contains("platformer");
+        return s.Contains("intro");
     }
 
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -1093,6 +1123,7 @@ public class MoneyManager : MonoBehaviour
         }
 
         if (hudContainer != null) hudContainer.SetActive(true);
+        if (timerTransform != null) timerTransform.gameObject.SetActive(true);
         RefreshSceneMoneyUI();
     }
 

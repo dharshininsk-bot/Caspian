@@ -63,12 +63,6 @@ public class GameManager : MonoBehaviour
             float spiritMultiplier = MoneyManager.Instance != null ? Mathf.Max(0.2f, MoneyManager.Instance.CurrentSpirit / 100f) : 1f;
             int pointsEarned = Mathf.RoundToInt(10 * spiritMultiplier);
             score += pointsEarned;
-
-            // Playing games restores a bit of mental health
-            if (MoneyManager.Instance != null)
-            {
-                MoneyManager.Instance.AddSpirit(1.5f);
-            }
         }
         else
         {
@@ -87,10 +81,6 @@ public class GameManager : MonoBehaviour
         if (correctWorld)
         {
             hearts++;
-            if (MoneyManager.Instance != null)
-            {
-                MoneyManager.Instance.AddSpirit(2f);
-            }
         }
         else
         {
@@ -106,7 +96,7 @@ public class GameManager : MonoBehaviour
         if (coinCountText != null)
         {
             float spiritMultiplier = MoneyManager.Instance != null ? (MoneyManager.Instance.CurrentSpirit / 100f) : 1f;
-            coinCountText.text = $"COINS: {coins}  |  SCORE: {score} (x{spiritMultiplier:F1} Spirit)";
+            coinCountText.text = $"COINS: {coins}";
         }
 
         if (heartCountText != null)
@@ -124,10 +114,11 @@ public class GameManager : MonoBehaviour
 
         Debug.Log("GAME OVER!");
 
-        // Award spirit from final score (score * 1 per point)
-        if (MoneyManager.Instance != null && score > 0)
+        // Award spirit: number of hearts + number of coins collected
+        int spiritToAdd = Mathf.Max(0, hearts + coins);
+        if (MoneyManager.Instance != null && spiritToAdd > 0)
         {
-            MoneyManager.Instance.AddSpiritFromGame(score);
+            MoneyManager.Instance.AddSpiritFromGame(spiritToAdd);
         }
 
         if (gameOverPanel != null)
@@ -158,12 +149,21 @@ public class GameManager : MonoBehaviour
     {
         if (isGameOver)
         {
-            GUIStyle btnStyle = new GUIStyle(GUI.skin.button);
-            btnStyle.fontSize = 20;
-            btnStyle.fontStyle = FontStyle.Bold;
+            GUIStyle infoStyle = new GUIStyle(GUI.skin.label);
+            infoStyle.fontSize = 20;
+            infoStyle.fontStyle = FontStyle.Bold;
+            infoStyle.alignment = TextAnchor.MiddleCenter;
+            infoStyle.normal.textColor = Color.white;
 
             float cx = Screen.width / 2f;
             float cy = Screen.height / 2f;
+
+            int spiritEarned = Mathf.Max(0, hearts + coins);
+            GUI.Label(new Rect(cx - 250, cy - 25, 500, 35), $"Spirit Gained: +{spiritEarned} (Hearts: {hearts} + Coins: {coins})", infoStyle);
+
+            GUIStyle btnStyle = new GUIStyle(GUI.skin.button);
+            btnStyle.fontSize = 20;
+            btnStyle.fontStyle = FontStyle.Bold;
 
             GUI.backgroundColor = new Color(0.2f, 0.8f, 0.3f, 1f);
             if (GUI.Button(new Rect(cx - 120, cy + 40, 240, 48), "Play Again", btnStyle))

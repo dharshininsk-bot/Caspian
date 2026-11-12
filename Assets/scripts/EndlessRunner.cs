@@ -2,6 +2,8 @@ using UnityEngine;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 /// <summary>
 /// Core Endless Runner Game Manager.
@@ -10,6 +12,8 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public class EndlessRunner : MonoBehaviour
 {
+    public static EndlessRunner Instance;
+
     [Header("Prefabs & References")]
     [Tooltip("Prefab for collectible Apple (with 3D Collider, Tag 'Apple')")]
     public GameObject applePrefab;
@@ -30,9 +34,11 @@ public class EndlessRunner : MonoBehaviour
     [Tooltip("Optional: Legacy ground platform B (will be auto-hidden if useProceduralGround is true)")]
     public Transform groundB;
 
-    [Header("UI (Optional TMP references)")]
+    [Header("UI (Optional references)")]
     public TMP_Text scoreText;
     public TMP_Text gameOverText;
+    [Tooltip("Optional user-assigned Game Over panel GameObject")]
+    public GameObject gameOverPanel;
 
     [Header("Speed & Difficulty Settings")]
     [Tooltip("Starting scrolling speed")]
@@ -78,8 +84,14 @@ public class EndlessRunner : MonoBehaviour
 
     private readonly List<GameObject> activeObjects = new List<GameObject>();
 
+    // Dynamic Game Over UI Canvas
+    private Canvas gameOverCanvas;
+    private GameObject dynamicGameOverPanel;
+    private TextMeshProUGUI dynamicGameOverInfo;
+
     void Awake()
     {
+        Instance = this;
         score = 0;
         gameOver = false;
         Time.timeScale = 1f;
@@ -115,6 +127,13 @@ public class EndlessRunner : MonoBehaviour
         }
 
         // 3. UI setup
+        BuildGameOverCanvas();
+
+        if (gameOverPanel != null)
+        {
+            gameOverPanel.SetActive(false);
+        }
+
         if (gameOverText != null)
         {
             gameOverText.gameObject.SetActive(false);
@@ -507,7 +526,50 @@ public class EndlessRunner : MonoBehaviour
 
     public static void EndGame()
     {
+        if (gameOver) return;
         gameOver = true;
+
+        if (Instance != null)
+        {
+            Instance.OnGameOver();
+        }
+    }
+
+    public void OnGameOver()
+    {
+        // 1. Award spirit from number of apples collected
+        if (MoneyManager.Instance != null && score > 0)
+        {
+            MoneyManager.Instance.AddSpiritFromGame(score);
+        }
+
+        // 2. Stop time (similar to other mini-games)
+        Time.timeScale = 0f;
+
+        // 3. Show assigned or dynamic GameOver panel
+        if (gameOverPanel != null)
+        {
+            gameOverPanel.SetActive(true);
+        }
+
+        if (gameOverText != null)
+        {
+            gameOverText.gameObject.SetActive(true);
+            gameOverText.text = $"<b>GAME OVER</b>\nApples: {score}  |  Spirit: +{score}";
+        }
+
+        if (dynamicGameOverPanel != null)
+        {
+            dynamicGameOverPanel.SetActive(true);
+            if (dynamicGameOverInfo != null)
+            {
+                dynamicGameOverInfo.text =
+                    $"<color=#FFE082>You hit a spike!</color>\n\n" +
+                    $"🍎 Total Apples Collected: <b>{score}</b>\n" +
+                    $"<color=#69F0AE>✨ Spirit Gained: <b>+{score}</b></color>\n\n" +
+                    $"<i>Press 'R' or click below to play again.</i>";
+            }
+        }
     }
 
     void UpdateScoreText()
@@ -528,12 +590,159 @@ public class EndlessRunner : MonoBehaviour
 
     public void RestartGame()
     {
+        Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    public void GoHome()
+    {
+        Time.timeScale = 1f;
+        SceneManager.LoadScene("worldNew");
+    }
+
+    private void BuildGameOverCanvas()
+    {
+        if (gameOverCanvas != null) return;
+
+        // Ensure EventSystem exists in the scene
+        if (FindObjectOfType<EventSystem>() == null)
+        {
+            GameObject es = new GameObject("_RunnerEventSystem");
+            es.AddComponent<EventSystem>();
+            es.AddComponent<StandaloneInputModule>();
+        }
+
+        GameObject canvasGO = new GameObject("EndlessRunner_GameOverCanvas");
+        gameOverCanvas = canvasGO.AddComponent<Canvas>();
+        gameOverCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        gameOverCanvas.sortingOrder = 9995;
+
+        CanvasScaler scaler = canvasGO.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+
+        canvasGO.AddComponent<GraphicRaycaster>();
+
+        // Backdrop panel covering entire screen
+        dynamicGameOverPanel = new GameObject("GameOverBackdrop");
+        dynamicGameOverPanel.transform.SetParent(canvasGO.transform, false);
+
+        RectTransform bdRect = dynamicGameOverPanel.AddComponent<RectTransform>();
+        bdRect.anchorMin = Vector2.zero;
+        bdRect.anchorMax = Vector2.one;
+        bdRect.offsetMin = Vector2.zero;
+        bdRect.offsetMax = Vector2.zero;
+
+        Image bdImg = dynamicGameOverPanel.AddComponent<Image>();
+        bdImg.color = new Color(0f, 0f, 0f, 0.88f);
+
+        // Center card modal
+        GameObject modalBox = new GameObject("ModalCard");
+        modalBox.transform.SetParent(dynamicGameOverPanel.transform, false);
+        RectTransform mbRect = modalBox.AddComponent<RectTransform>();
+        mbRect.anchorMin = new Vector2(0.5f, 0.5f);
+        mbRect.anchorMax = new Vector2(0.5f, 0.5f);
+        mbRect.pivot = new Vector2(0.5f, 0.5f);
+        mbRect.sizeDelta = new Vector2(620, 380);
+
+        Image mbImg = modalBox.AddComponent<Image>();
+        mbImg.color = new Color(0.12f, 0.12f, 0.16f, 0.98f);
+
+        // Title
+        GameObject titleGO = new GameObject("TitleText");
+        titleGO.transform.SetParent(modalBox.transform, false);
+        RectTransform tRect = titleGO.AddComponent<RectTransform>();
+        tRect.anchorMin = new Vector2(0f, 0.68f);
+        tRect.anchorMax = new Vector2(1f, 0.98f);
+        tRect.offsetMin = new Vector2(20, 0);
+        tRect.offsetMax = new Vector2(-20, -10);
+
+        TextMeshProUGUI titleText = titleGO.AddComponent<TextMeshProUGUI>();
+        titleText.fontSize = 38;
+        titleText.alignment = TextAlignmentOptions.Center;
+        titleText.text = "<color=#FF1744><b>💀 GAME OVER 💀</b></color>";
+
+        // Info / Score text
+        GameObject infoGO = new GameObject("InfoText");
+        infoGO.transform.SetParent(modalBox.transform, false);
+        RectTransform iRect = infoGO.AddComponent<RectTransform>();
+        iRect.anchorMin = new Vector2(0f, 0.28f);
+        iRect.anchorMax = new Vector2(1f, 0.68f);
+        iRect.offsetMin = new Vector2(30, 0);
+        iRect.offsetMax = new Vector2(-30, 0);
+
+        dynamicGameOverInfo = infoGO.AddComponent<TextMeshProUGUI>();
+        dynamicGameOverInfo.fontSize = 20;
+        dynamicGameOverInfo.alignment = TextAlignmentOptions.Center;
+        dynamicGameOverInfo.enableWordWrapping = true;
+
+        // Button Container
+        GameObject btnContainer = new GameObject("ButtonContainer");
+        btnContainer.transform.SetParent(modalBox.transform, false);
+        RectTransform bcRect = btnContainer.AddComponent<RectTransform>();
+        bcRect.anchorMin = new Vector2(0f, 0.05f);
+        bcRect.anchorMax = new Vector2(1f, 0.26f);
+        bcRect.offsetMin = new Vector2(30, 0);
+        bcRect.offsetMax = new Vector2(-30, 0);
+
+        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+        hlg.spacing = 20;
+        hlg.childControlWidth = false;
+        hlg.childControlHeight = false;
+        hlg.childForceExpandWidth = false;
+        hlg.childForceExpandHeight = false;
+        hlg.childAlignment = TextAnchor.MiddleCenter;
+
+        // Play Again Button
+        CreateButton(btnContainer.transform, "Play Again (R)", new Color(0.18f, 0.65f, 0.35f), 190, 44, RestartGame);
+
+        // Go to Home Button
+        CreateButton(btnContainer.transform, "Go to Home", new Color(0.20f, 0.50f, 0.85f), 170, 44, GoHome);
+
+        dynamicGameOverPanel.SetActive(false);
+    }
+
+    private Button CreateButton(Transform parent, string label, Color bgColor, float width, float height, UnityEngine.Events.UnityAction onClick)
+    {
+        GameObject btnGO = new GameObject(label.Replace(" ", ""));
+        btnGO.transform.SetParent(parent, false);
+
+        Image img = btnGO.AddComponent<Image>();
+        img.color = bgColor;
+
+        Button btn = btnGO.AddComponent<Button>();
+        ColorBlock cb = btn.colors;
+        cb.normalColor = bgColor;
+        cb.highlightedColor = bgColor * 1.25f;
+        cb.pressedColor = bgColor * 0.8f;
+        btn.colors = cb;
+        btn.onClick.AddListener(onClick);
+
+        LayoutElement le = btnGO.AddComponent<LayoutElement>();
+        le.preferredWidth = width;
+        le.preferredHeight = height;
+
+        GameObject textGO = new GameObject("Label");
+        textGO.transform.SetParent(btnGO.transform, false);
+        RectTransform tr = textGO.AddComponent<RectTransform>();
+        tr.anchorMin = Vector2.zero;
+        tr.anchorMax = Vector2.one;
+        tr.offsetMin = Vector2.zero;
+        tr.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
+        txt.fontSize = 18;
+        txt.text = $"<b>{label}</b>";
+        txt.alignment = TextAlignmentOptions.Center;
+        txt.color = Color.white;
+
+        return btn;
     }
 
     void OnGUI()
     {
-        if (scoreText == null)
+        if (scoreText == null && !gameOver)
         {
             GUIStyle scoreStyle = new GUIStyle(GUI.skin.label)
             {
@@ -542,47 +751,6 @@ public class EndlessRunner : MonoBehaviour
             };
             scoreStyle.normal.textColor = Color.white;
             GUI.Label(new Rect(25, 20, 300, 50), "Apples: " + score, scoreStyle);
-        }
-
-        if (gameOver && gameOverText == null)
-        {
-            GUIStyle goStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 36,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
-            };
-            goStyle.normal.textColor = Color.red;
-
-            GUIStyle subStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 20,
-                alignment = TextAnchor.MiddleCenter
-            };
-            subStyle.normal.textColor = Color.yellow;
-
-            float cx = Screen.width / 2f;
-            float cy = Screen.height / 2f;
-
-            GUI.Label(new Rect(cx - 200, cy - 80, 400, 50), "GAME OVER", goStyle);
-            GUI.Label(new Rect(cx - 200, cy - 25, 400, 30), "Press 'R' to Restart", subStyle);
-
-            GUIStyle btnStyle = new GUIStyle(GUI.skin.button);
-            btnStyle.fontSize = 20;
-            btnStyle.fontStyle = FontStyle.Bold;
-
-            GUI.backgroundColor = new Color(0.2f, 0.8f, 0.3f, 1f);
-            if (GUI.Button(new Rect(cx - 120, cy + 25, 240, 48), "Play Again (R)", btnStyle))
-            {
-                RestartGame();
-            }
-
-            GUI.backgroundColor = new Color(0.25f, 0.55f, 0.85f, 1f);
-            if (GUI.Button(new Rect(cx - 120, cy + 85, 240, 48), "Go to Home", btnStyle))
-            {
-                Time.timeScale = 1f;
-                SceneManager.LoadScene("worldNew");
-            }
         }
     }
 }

@@ -10,7 +10,8 @@ using TMPro;
 /// <summary>
 /// Central Life, Economy & Decade Cycle Manager for Caspian.
 /// Includes integrated Loan Management system (10, 20, 30 Year terms mapped to 1, 2, 3 cycles,
-/// installments, cycle start warnings, left/right notification timers, credit score penalties, and defaults).
+/// next-decade repayment grace period, installments, cycle start warnings, left/right notification timers,
+/// credit score penalties, defaults, and retirement settlement).
 /// </summary>
 [DisallowMultipleComponent]
 public class MoneyManager : MonoBehaviour
@@ -65,7 +66,7 @@ public class MoneyManager : MonoBehaviour
     [Tooltip("Window in seconds at the start of each decade to clock in to Job (default 20s).")]
     [SerializeField] private float firstMinuteJobWindowSeconds = 20f;
 
-    [Tooltip("Total number of 10-year decades before retirement (default 4 decades = Age 65).")]
+    [Tooltip("Total number of 10-year decades before retirement (default 3 decades).")]
     [SerializeField] private int totalDecades = 3;
 
     [Tooltip("Years added per cycle (default 10 years).")]
@@ -107,6 +108,7 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private bool isLateForJob = false;
     [SerializeField] private bool isTherapistModalOpen = false;
     [SerializeField] private bool isLowFundsAlertOpen = false;
+    private bool hasDismissedLowFundsThisThreshold = false;
     [SerializeField] private bool isGameOver = false;
 
     // =========================================================================
@@ -122,6 +124,10 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float currentInstallmentAmount = 0f;
     [SerializeField] private bool hasPaidInstallmentThisCycle = false;
     [SerializeField] private bool isPermanentlyBarredFromLoans = false;
+
+    // Grace period & Retirement debt tracking
+    [SerializeField] private int loanOriginatedDecadeIndex = -1;
+    [SerializeField] private bool hasUnpaidLoanAfterRetirement = false;
 
     // Loan Notification & Dismissal Timers
     private bool isLoanNotificationDismissed = false;
@@ -140,6 +146,16 @@ public class MoneyManager : MonoBehaviour
     public int LoanCyclesRemaining => loanCyclesRemaining;
     public int LoanTotalCycles => loanTotalCycles;
     public bool HasPaidInstallmentThisCycle => hasPaidInstallmentThisCycle;
+
+    /// <summary>
+    /// True during the decade in which the loan was taken (repayment starts in the next decade).
+    /// </summary>
+    public bool IsInLoanGraceDecade => hasActiveLoan && currentDecadeIndex <= loanOriginatedDecadeIndex;
+
+    /// <summary>
+    /// True if the player reached retirement with an active loan that they could not afford to settle in one go.
+    /// </summary>
+    public bool HasUnpaidLoanAfterRetirement => hasUnpaidLoanAfterRetirement;
 
     // =========================================================================
     // PERSISTENT BANK DATA STORAGE (Synced with BankManager)
@@ -406,7 +422,17 @@ public class MoneyManager : MonoBehaviour
         }
 
         // 4. Low Funds Threshold (< 50 AU) Check
-        if (currentMoney < thresholdMoney && !isLowFundsAlertOpen && !isTherapistModalOpen)
+        if (currentMoney >= thresholdMoney)
+        {
+            hasDismissedLowFundsThisThreshold = false;
+            if (isLowFundsAlertOpen)
+            {
+                isLowFundsAlertOpen = false;
+        hasDismissedLowFundsThisThreshold = false;
+                if (lowFundsBanner != null) lowFundsBanner.SetActive(false);
+            }
+        }
+        else if (currentMoney < thresholdMoney && !isLowFundsAlertOpen && !hasDismissedLowFundsThisThreshold && !isTherapistModalOpen)
         {
             TriggerLowFundsAlert();
         }
@@ -442,6 +468,7 @@ public class MoneyManager : MonoBehaviour
         isLateForJob = false;
         isTherapistModalOpen = false;
         isLowFundsAlertOpen = false;
+        hasDismissedLowFundsThisThreshold = false;
 
         // Reset Loan State
         hasActiveLoan = false;
@@ -453,6 +480,8 @@ public class MoneyManager : MonoBehaviour
         currentInstallmentAmount = 0f;
         hasPaidInstallmentThisCycle = false;
         isPermanentlyBarredFromLoans = (currentCreditScore < 50);
+        loanOriginatedDecadeIndex = -1;
+        hasUnpaidLoanAfterRetirement = false;
 
         isLoanNotificationDismissed = false;
         loanDismissTimer = 0f;
@@ -626,6 +655,7 @@ public class MoneyManager : MonoBehaviour
     /// <summary>
     /// Registers a new loan from BankManager with 10, 20, or 30 year repayment tenure.
     /// Maps tenure to cycles: 10 yrs = 1 cycle, 20 yrs = 2 cycles, 30 yrs = 3 cycles.
+    /// Repayment starts from the NEXT decade (current decade is a grace period).
     /// </summary>
     public bool RegisterLoan(float principalAmount, int tenureYears, float totalRepaymentAmount)
     {
@@ -645,6 +675,8 @@ public class MoneyManager : MonoBehaviour
         activeLoanPrincipal = principalAmount;
         activeLoanTotalAmount = totalRepaymentAmount;
         activeLoanRemainingBalance = totalRepaymentAmount;
+        loanOriginatedDecadeIndex = currentDecadeIndex;
+        hasUnpaidLoanAfterRetirement = false;
 
         // Map tenure years to cycles: 10 yrs -> 1 cycle, 20 yrs -> 2 cycles, 30 yrs -> 3 cycles
         if (tenureYears <= 10) loanTotalCycles = 1;
@@ -655,14 +687,15 @@ public class MoneyManager : MonoBehaviour
         currentInstallmentAmount = totalRepaymentAmount / loanTotalCycles;
         hasPaidInstallmentThisCycle = false;
 
-        // Reset notification timers so prompt appears immediately on the left side
+        // Reset notification timers (will only activate once next decade begins)
         isLoanNotificationDismissed = false;
         loanDismissTimer = 0f;
         isLoanReminderOnRight = false;
         loanRightReminderTimer = 0f;
+        HideLoanBanners();
 
         OnLoanStateUpdated?.Invoke();
-        Debug.Log($"[MoneyManager] Registered Loan: Principal {FormatMoney(principalAmount)}, Total Repay {FormatMoney(totalRepaymentAmount)}, Tenure {tenureYears} yrs ({loanTotalCycles} cycles). Installment per cycle: {FormatMoney(currentInstallmentAmount)}");
+        Debug.Log($"[MoneyManager] Registered Loan in Decade {currentDecadeIndex}: Principal {FormatMoney(principalAmount)}, Total Repay {FormatMoney(totalRepaymentAmount)}, Tenure {tenureYears} yrs ({loanTotalCycles} cycles). Installment per cycle: {FormatMoney(currentInstallmentAmount)}. Repayment starts next decade!");
         return true;
     }
 
@@ -683,14 +716,18 @@ public class MoneyManager : MonoBehaviour
 
     /// <summary>
     /// Called when the player clicks "Pay" on the loan repayment banner.
+    /// Repayment is only collected starting from the next decade after the loan was taken.
     /// </summary>
     public void PayLoanInstallment()
     {
-        if (!hasActiveLoan || hasPaidInstallmentThisCycle) return;
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle || IsInLoanGraceDecade) return;
 
-        if (currentMoney >= currentInstallmentAmount)
+        // For a 10-year loan (1 cycle), ensure full remaining balance is collected in that next decade
+        float amountDue = (loanTotalCycles == 1) ? activeLoanRemainingBalance : currentInstallmentAmount;
+
+        if (currentMoney >= amountDue)
         {
-            float paidAmount = currentInstallmentAmount;
+            float paidAmount = amountDue;
             currentMoney -= paidAmount;
             activeLoanRemainingBalance = Mathf.Max(0f, activeLoanRemainingBalance - paidAmount);
             loanCyclesRemaining = Mathf.Max(0, loanCyclesRemaining - 1);
@@ -709,6 +746,7 @@ public class MoneyManager : MonoBehaviour
                 hasActiveLoan = false;
                 activeLoanPrincipal = 0f;
                 activeLoanRemainingBalance = 0f;
+                loanOriginatedDecadeIndex = -1;
                 Debug.Log("[MoneyManager] Loan fully repaid! Active loan cleared.");
 
                 // Update existing active loan record in history & log completion
@@ -749,7 +787,7 @@ public class MoneyManager : MonoBehaviour
         else
         {
             PlayProceduralSound(SoundType.ErrorBuzzer);
-            Debug.LogWarning($"[MoneyManager] Insufficient funds to pay loan installment! Need {FormatMoney(currentInstallmentAmount)}, have {FormatMoney(currentMoney)}.");
+            Debug.LogWarning($"[MoneyManager] Insufficient funds to pay loan installment! Need {FormatMoney(amountDue)}, have {FormatMoney(currentMoney)}.");
         }
     }
 
@@ -759,7 +797,7 @@ public class MoneyManager : MonoBehaviour
     /// </summary>
     public void DismissLoanInstallment()
     {
-        if (!hasActiveLoan || hasPaidInstallmentThisCycle) return;
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle || IsInLoanGraceDecade) return;
 
         // Penalty: -20 credit score for dismissing reminder
         ModifyCreditScore(-20, "Dismissed loan payment reminder");
@@ -768,9 +806,10 @@ public class MoneyManager : MonoBehaviour
         Debug.LogWarning("[MoneyManager] Loan installment reminder dismissed! Credit score decreased by 20 points.");
 
         int tenureYears = loanTotalCycles * 10;
+        float amountDue = (loanTotalCycles == 1) ? activeLoanRemainingBalance : currentInstallmentAmount;
         AppendLoanHistoryRecord(new BankRecord(
             1,
-            currentInstallmentAmount,
+            amountDue,
             tenureYears,
             10f,
             activeLoanRemainingBalance,
@@ -802,11 +841,17 @@ public class MoneyManager : MonoBehaviour
 
     private void UpdateLoanNotificationLogic()
     {
-        if (!hasActiveLoan || hasPaidInstallmentThisCycle || isGameOver)
+        // Repayment only starts from the NEXT decade after taking the loan
+        if (!hasActiveLoan || hasPaidInstallmentThisCycle || isGameOver || IsInLoanGraceDecade)
         {
             HideLoanBanners();
             return;
         }
+
+        float amountDue = (loanTotalCycles == 1) ? activeLoanRemainingBalance : currentInstallmentAmount;
+        string termLabel = (loanTotalCycles == 1)
+            ? "Full 10-Yr Loan Due This Cycle"
+            : $"Cycle Installment ({loanCyclesRemaining}/{loanTotalCycles} left)";
 
         // State 1: Initial / Active prompt on the LEFT side of the screen
         if (!isLoanNotificationDismissed && !isLoanReminderOnRight)
@@ -817,8 +862,8 @@ public class MoneyManager : MonoBehaviour
             }
             if (loanBannerLeftText != null)
             {
-                loanBannerLeftText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(currentInstallmentAmount)}</b></color>\n" +
-                                          $"<size=85%><color=#CFD8DC>Cycle Installment ({loanCyclesRemaining}/{loanTotalCycles} left)</color></size>";
+                loanBannerLeftText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(amountDue)}</b></color>\n" +
+                                          $"<size=85%><color=#CFD8DC>{termLabel}</color></size>";
             }
         }
         // State 2: Dismissed -> Waiting 30 seconds before reappearing on the RIGHT side
@@ -837,7 +882,7 @@ public class MoneyManager : MonoBehaviour
                     loanBannerRight.SetActive(true);
                     if (loanBannerRightText != null)
                     {
-                        loanBannerRightText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(currentInstallmentAmount)}</b></color>\n" +
+                        loanBannerRightText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(amountDue)}</b></color>\n" +
                                                    $"<size=85%><color=#FFE082> Due this cycle ({loanCyclesRemaining} left)</color></size>";
                     }
                 }
@@ -968,12 +1013,16 @@ public class MoneyManager : MonoBehaviour
         isDecadeRunning = false;
         decadeTimer = 0f;
 
-        // 1. Check Loan Default Condition FIRST:
-        // If player has an active loan and failed to pay this cycle's installment by the end of the cycle
-        if (hasActiveLoan && !hasPaidInstallmentThisCycle)
+        // 1. Check Loan Default Condition FIRST (only applies if NOT in the grace decade where the loan was taken):
+        // - If 10-year loan (1 cycle), they must pay the full loan in the next decade itself, else Game Over.
+        // - If 20-year or 30-year loan, they must pay that decade's installment, else Game Over.
+        if (hasActiveLoan && !IsInLoanGraceDecade && !hasPaidInstallmentThisCycle)
         {
             UpdateActiveLoanRecordStatus("DEFAULTED", "Failed to pay cycle installment");
-            TriggerGameOverModal("Game Over: You failed to pay your loan.");
+            string failReason = (loanTotalCycles == 1)
+                ? "Game Over: You failed to repay your 10-year loan in the following decade."
+                : "Game Over: You failed to pay your loan installment this decade.";
+            TriggerGameOverModal(failReason);
             return;
         }
 
@@ -1029,6 +1078,50 @@ public class MoneyManager : MonoBehaviour
 
         if (currentDecadeIndex >= totalDecades)
         {
+            // Handle any remaining loan upon reaching retirement:
+            // If they have money to settle the remaining balance in one go, deduct it;
+            // otherwise flag hasUnpaidLoanAfterRetirement = true for the UI to display.
+            if (hasActiveLoan && activeLoanRemainingBalance > 0f)
+            {
+                if (currentMoney >= activeLoanRemainingBalance)
+                {
+                    float settlementAmount = activeLoanRemainingBalance;
+                    currentMoney -= settlementAmount;
+                    int tenureYears = loanTotalCycles * 10;
+
+                    hasActiveLoan = false;
+                    activeLoanPrincipal = 0f;
+                    activeLoanRemainingBalance = 0f;
+                    loanCyclesRemaining = 0;
+                    loanOriginatedDecadeIndex = -1;
+                    hasUnpaidLoanAfterRetirement = false;
+
+                    UpdateActiveLoanRecordStatus("SETTLED AT RETIREMENT", "Paid in full at retirement");
+                    AppendLoanHistoryRecord(new BankRecord(
+                        1,
+                        settlementAmount,
+                        tenureYears,
+                        10f,
+                        0f,
+                        "RETIREMENT SETTLEMENT",
+                        "Settled remaining balance in one go",
+                        $"Age {currentAge}"
+                    ));
+
+                    OnMoneyChanged?.Invoke(currentMoney);
+                    OnLoanStateUpdated?.Invoke();
+                    RefreshSceneMoneyUI();
+                    Debug.Log($"[MoneyManager] Remaining loan of {FormatMoney(settlementAmount)} settled in one go at retirement.");
+                }
+                else
+                {
+                    hasUnpaidLoanAfterRetirement = true;
+                    UpdateActiveLoanRecordStatus("UNPAID AT RETIREMENT", $"Remaining: {FormatMoney(activeLoanRemainingBalance)}");
+                    OnLoanStateUpdated?.Invoke();
+                    Debug.LogWarning($"[MoneyManager] Insufficient funds to settle remaining loan ({FormatMoney(activeLoanRemainingBalance)}) at retirement. Flagged hasUnpaidLoanAfterRetirement = true.");
+                }
+            }
+
             TriggerRetirementScreen();
         }
         else
@@ -1053,8 +1146,9 @@ public class MoneyManager : MonoBehaviour
         isLoanReminderOnRight = false;
         loanRightReminderTimer = 0f;
 
-        // At the very beginning of each cycle, display a warning notification if an active loan exists
-        if (hasActiveLoan)
+        // At the very beginning of each cycle where repayment is active (not the grace decade),
+        // display a warning notification if an active loan exists.
+        if (hasActiveLoan && !IsInLoanGraceDecade)
         {
             ShowCycleStartLoanWarning();
         }
@@ -1070,10 +1164,15 @@ public class MoneyManager : MonoBehaviour
             cycleStartLoanWarningModal.SetActive(true);
             if (cycleStartLoanWarningText != null)
             {
+                float amountDue = (loanTotalCycles == 1) ? activeLoanRemainingBalance : currentInstallmentAmount;
+                string termNote = (loanTotalCycles == 1)
+                    ? "Your 10-year loan must be repaid in full during this decade."
+                    : $"Installment due this cycle: <color=#FFE082><b>{FormatMoney(amountDue)}</b></color>";
+
                 cycleStartLoanWarningText.text =
                     $"<color=#FF5252><b> CYCLE START WARNING: ACTIVE LOAN</b></color>\n\n" +
-                    $"You currently have an active loan!\n" +
-                    $"Installment due this cycle: <color=#FFE082><b>{FormatMoney(currentInstallmentAmount)}</b></color>\n" +
+                    $"Your loan repayment starts this decade!\n" +
+                    $"{termNote}\n" +
                     $"Remaining balance: <color=#FF8A80><b>{FormatMoney(activeLoanRemainingBalance)}</b></color> ({loanCyclesRemaining} cycle(s) left)\n\n" +
                     $"Failure to pay before the cycle ends will result in <b>Game Over</b>.";
             }
@@ -1129,6 +1228,12 @@ public class MoneyManager : MonoBehaviour
         float careerScore = (onTimeClockIns * 150f) - (lateClockIns * 80f) + (completedJobShifts * 100f);
         float finalLifeScore = Mathf.Max(0f, wealthScore + spiritScore + investmentScore + careerScore);
 
+        string loanStatusLine = "";
+        if (hasUnpaidLoanAfterRetirement)
+        {
+            loanStatusLine = $"\n• Unpaid Post-Retirement Loan: <color=#FF5252><b>{FormatMoney(activeLoanRemainingBalance)} (Unsettled)</b></color>";
+        }
+
         if (retirementScoreText != null)
         {
             retirementScoreText.text =
@@ -1137,7 +1242,8 @@ public class MoneyManager : MonoBehaviour
                 $"• Final Liquid Wealth: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
                 $"• Final Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
                 $"• Final Mental Spirit: <color=#A7FFEB><b>{currentSpirit:F0}%</b></color>\n" +
-                $"• Lifetime Investment Returns: <color=#FFE082><b>{FormatMoney(totalInvestmentPayouts)}</b></color>";
+                $"• Lifetime Investment Returns: <color=#FFE082><b>{FormatMoney(totalInvestmentPayouts)}</b></color>" +
+                loanStatusLine;
         }
     }
 
@@ -1239,6 +1345,7 @@ public class MoneyManager : MonoBehaviour
     public void DismissLowFundsAlert()
     {
         isLowFundsAlertOpen = false;
+        hasDismissedLowFundsThisThreshold = true;
         if (lowFundsBanner != null) lowFundsBanner.SetActive(false);
     }
 
@@ -1262,6 +1369,7 @@ public class MoneyManager : MonoBehaviour
 
         isTherapistModalOpen = false;
         isLowFundsAlertOpen = false;
+        hasDismissedLowFundsThisThreshold = false;
     }
 
     // =========================================================================
@@ -1735,6 +1843,7 @@ public class MoneyManager : MonoBehaviour
         txt.fontSize = 17;
         txt.alignment = TextAlignmentOptions.Center;
         txt.enableWordWrapping = true;
+        txt.raycastTarget = false;
         txt.text = "<color=#FF5252><b>⚠️ LOW FUNDS WARNING (Balance < 50 AU)</b></color>\n\n" +
                    "Your cash is critically low! You can visit the Bank to avail a <b>Personal Loan</b>.";
 

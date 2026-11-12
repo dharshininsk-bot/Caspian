@@ -6,7 +6,7 @@ using UnityEngine.SceneManagement;
 /// <summary>
 /// Sea Beach Sand-Digging Game Manager.
 /// Manages sand heap spawning within exact coordinates, 15-second ocean wave cycles,
-/// item reveals (Pearls, Boots, Crabs), score tracking, and game over condition (5 Crabs).
+/// item reveals (Pearls, Boots, Crabs), audio effects, score tracking, and game over condition (5 Crabs).
 /// </summary>
 public class SeaGameManager : MonoBehaviour
 {
@@ -17,6 +17,19 @@ public class SeaGameManager : MonoBehaviour
     public Sprite bootsSprite;
     public Sprite crabSprite;
     public Sprite backgroundSandSprite;
+
+    [Header("Audio Clips")]
+    [Tooltip("Overall ambient/background sound (loops automatically)")]
+    public AudioClip backgroundMusic;
+    [Tooltip("Sound played whenever a sand heap is dug")]
+    public AudioClip digSound;
+    [Tooltip("Sound played when a Pearl is found")]
+    public AudioClip pearlFoundSound;
+    [Tooltip("Sound played when a Crab is found")]
+    public AudioClip crabFoundSound;
+
+    [Range(0f, 1f)] public float bgmVolume = 0.5f;
+    [Range(0f, 1f)] public float sfxVolume = 1.0f;
 
     [Header("Bounding Box Coordinates (Z = 1.7)")]
     // Point 1: (-4.03,  0.61, 1.7) Top-Left
@@ -58,11 +71,31 @@ public class SeaGameManager : MonoBehaviour
     private string lastMessage = "";
     private float messageTimer = 0f;
 
+    // Audio Sources
+    private AudioSource bgmSource;
+    private AudioSource sfxSource;
+
     void Awake()
     {
 #if UNITY_EDITOR
         AutoAssignSpritesIfNull();
 #endif
+        SetupAudio();
+    }
+
+    void SetupAudio()
+    {
+        // Background / Overall Sound Source
+        bgmSource = gameObject.AddComponent<AudioSource>();
+        bgmSource.loop = true;
+        bgmSource.playOnAwake = false;
+        bgmSource.volume = bgmVolume;
+
+        // Sound Effects Source
+        sfxSource = gameObject.AddComponent<AudioSource>();
+        sfxSource.loop = false;
+        sfxSource.playOnAwake = false;
+        sfxSource.volume = sfxVolume;
     }
 
     void Start()
@@ -73,6 +106,14 @@ public class SeaGameManager : MonoBehaviour
         isWaveActive = false;
         waveTimer = waveInterval;
 
+        // Play overall background sound if assigned
+        if (backgroundMusic != null && bgmSource != null)
+        {
+            bgmSource.clip = backgroundMusic;
+            bgmSource.volume = bgmVolume;
+            bgmSource.Play();
+        }
+
         // Ensure background and water GameObjects exist
         SetupEnvironment();
 
@@ -82,6 +123,10 @@ public class SeaGameManager : MonoBehaviour
 
     void Update()
     {
+        // Keep volumes synced if adjusted in Inspector during play
+        if (bgmSource != null) bgmSource.volume = bgmVolume;
+        if (sfxSource != null) sfxSource.volume = sfxVolume;
+
         if (isGameOver)
         {
             if (Input.GetKeyDown(KeyCode.R))
@@ -232,6 +277,14 @@ public class SeaGameManager : MonoBehaviour
         return new Vector3(x, y, z);
     }
 
+    void PlaySFX(AudioClip clip)
+    {
+        if (clip != null && sfxSource != null)
+        {
+            sfxSource.PlayOneShot(clip, sfxVolume);
+        }
+    }
+
     /// <summary>
     /// Called by a SandHeap when the player clicks it.
     /// </summary>
@@ -239,10 +292,14 @@ public class SeaGameManager : MonoBehaviour
     {
         if (isGameOver) return;
 
+        // Play digging sound effect
+        PlaySFX(digSound);
+
         switch (item)
         {
             case SandHeap.ItemType.Pearl:
                 pearlsCount++;
+                PlaySFX(pearlFoundSound);
                 ShowMessage("✨ Found a shiny Pearl! (+1 Point)", 2.5f);
                 break;
 
@@ -252,6 +309,7 @@ public class SeaGameManager : MonoBehaviour
 
             case SandHeap.ItemType.Crab:
                 crabsCount++;
+                PlaySFX(crabFoundSound);
                 ShowMessage($"🦀 OUCH! A Crab pinched you! ({crabsCount}/{maxCrabs})", 3.0f);
 
                 if (crabsCount >= maxCrabs)
@@ -268,8 +326,6 @@ public class SeaGameManager : MonoBehaviour
     /// </summary>
     IEnumerator TriggerWaveRoutine()
     {
-        isWaveActive = true;
-        ShowMessage("🌊 A wave is washing over the beach!", 2.0f);
 
         if (waterObject != null)
         {
@@ -465,36 +521,46 @@ public class SeaGameManager : MonoBehaviour
 
     void OnGUI()
     {
-        // Header HUD
+        // Header HUD Style
         GUIStyle hudStyle = new GUIStyle(GUI.skin.box);
         hudStyle.fontSize = 20;
         hudStyle.fontStyle = FontStyle.Bold;
         hudStyle.normal.textColor = Color.white;
         hudStyle.alignment = TextAnchor.MiddleCenter;
 
-        // 1. Pearls Counter (Top-Left)
-        GUI.backgroundColor = new Color(0.1f, 0.4f, 0.8f, 0.85f);
-        GUI.Box(new Rect(20, 20, 180, 50), $"💎 Pearls: {pearlsCount}", hudStyle);
+        // Top-Right Stacked Layout Dimensions (lowered to clear the top status bar)
+        float panelWidth = 240f;
+        float panelHeight = 48f;
+        float rightMargin = 20f;
+        float spacing = 10f;
+        float startX = Screen.width - panelWidth - rightMargin;
+        float currentY = 65f; // Lowered from 20f so it sits cleanly below AU / SPIRIT
 
-        // 2. Crabs Counter (Top-Right)
+        // 1. Pearls Counter (Right, Row 1)
+        GUI.backgroundColor = new Color(0.1f, 0.4f, 0.8f, 0.85f);
+        GUI.Box(new Rect(startX, currentY, panelWidth, panelHeight), $"💎 Pearls: {pearlsCount}", hudStyle);
+        currentY += panelHeight + spacing;
+
+        // 2. Crabs Counter (Right, Row 2)
         Color crabColor = crabsCount >= 4 ? new Color(0.9f, 0.2f, 0.2f, 0.9f) : new Color(0.7f, 0.3f, 0.1f, 0.85f);
         GUI.backgroundColor = crabColor;
-        GUI.Box(new Rect(Screen.width - 200, 20, 180, 50), $"🦀 Crabs: {crabsCount} / {maxCrabs}", hudStyle);
+        GUI.Box(new Rect(startX, currentY, panelWidth, panelHeight), $"🦀 Crabs: {crabsCount} / {maxCrabs}", hudStyle);
+        currentY += panelHeight + spacing;
 
-        // 3. Wave Timer & Progress Bar (Top-Center)
+        // 3. Wave Timer & Progress Bar (Right, Row 3)
         GUI.backgroundColor = new Color(0.1f, 0.6f, 0.7f, 0.85f);
-        string waveText = isWaveActive ? "🌊 Wave Washing Sand!" : $"🌊 Next Wave: {Mathf.CeilToInt(waveTimer)}s";
-        GUI.Box(new Rect((Screen.width - 240) / 2f, 20, 240, 45), waveText, hudStyle);
+        string waveText = isWaveActive ? "🌊 Wave Washing!" : $"🌊 Next Wave: {Mathf.CeilToInt(waveTimer)}s";
+        GUI.Box(new Rect(startX, currentY, panelWidth, panelHeight), waveText, hudStyle);
 
-        // Progress bar beneath timer
+        // Progress bar directly beneath the Wave Timer box
         if (!isWaveActive)
         {
             float progress = Mathf.Clamp01(1f - (waveTimer / waveInterval));
             GUI.backgroundColor = Color.cyan;
-            GUI.Box(new Rect((Screen.width - 240) / 2f, 68, 240 * progress, 8), GUIContent.none);
+            GUI.Box(new Rect(startX, currentY + panelHeight + 3f, panelWidth * progress, 8f), GUIContent.none);
         }
 
-        // 4. Toast Notification Message
+        // 4. Toast Notification Message (Moved to Bottom-Center to clear top banners)
         if (!string.IsNullOrEmpty(lastMessage) && !isGameOver)
         {
             GUIStyle msgStyle = new GUIStyle(GUI.skin.box);
@@ -503,7 +569,7 @@ public class SeaGameManager : MonoBehaviour
             msgStyle.alignment = TextAnchor.MiddleCenter;
             msgStyle.normal.textColor = Color.yellow;
             GUI.backgroundColor = new Color(0f, 0f, 0f, 0.75f);
-            GUI.Box(new Rect((Screen.width - 450) / 2f, 85, 450, 45), lastMessage, msgStyle);
+            GUI.Box(new Rect((Screen.width - 450) / 2f, Screen.height - 65f, 450, 45), lastMessage, msgStyle);
         }
 
         // 5. Game Over Screen
@@ -549,20 +615,4 @@ public class SeaGameManager : MonoBehaviour
             }
         }
     }
-
-    // Optional Gizmo visualization of the bounding box and water path in Scene view
-    void OnDrawGizmosSelected()
-    {
-        Gizmos.color = Color.yellow;
-        Gizmos.DrawLine(boundTopLeft, boundTopRight);
-        Gizmos.DrawLine(boundTopRight, boundBottomRight);
-        Gizmos.DrawLine(boundBottomRight, boundBottomLeft);
-        Gizmos.DrawLine(boundBottomLeft, boundTopLeft);
-
-        Gizmos.color = Color.cyan;
-        Gizmos.DrawSphere(waterInitialPos, 0.3f);
-        Gizmos.DrawLine(waterInitialPos, waterWashPos);
-        Gizmos.DrawSphere(waterWashPos, 0.3f);
-    }
 }
-

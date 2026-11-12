@@ -463,6 +463,12 @@ MonoBehaviour:
   bootsSprite: {fileID: 21300000, guid: 6f62573bf521b3349a8ef6ed2e00afb0, type: 3}
   crabSprite: {fileID: 21300000, guid: 6d496975ca93ce24a9093a2d917c63d4, type: 3}
   backgroundSandSprite: {fileID: 21300000, guid: b2c14269b5a00f5438ef7d22ce489b45, type: 3}
+  backgroundMusic: {fileID: 8300000, guid: 91b57a0ffb391134e864c211d9ca7e42, type: 3}
+  digSound: {fileID: 0}
+  pearlFoundSound: {fileID: 8300000, guid: 537b7e1a1e3aa1c4e953e476e0c49c1d, type: 3}
+  crabFoundSound: {fileID: 8300000, guid: 0a2c30aa161c44840a85433afc599de6, type: 3}
+  bgmVolume: 0.5
+  sfxVolume: 1
   boundTopLeft: {x: -4.03, y: 0.61, z: 1.7}
   boundBottomLeft: {x: -4.03, y: -2.08, z: 1.7}
   boundBottomRight: {x: 6.33, y: -2.68, z: 1.7}

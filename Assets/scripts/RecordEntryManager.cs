@@ -20,6 +20,12 @@ public class RecordEntryManager : MonoBehaviour
     public float timeLimitPerRecord = 10f;        
     public float slowPenaltyAmount = 25f;         
 
+    [Header("Audio Settings")]
+    public AudioSource bgmSource;                 // AudioSource for looping background music
+    public AudioClip backgroundMusic;             // Background music clip
+    public AudioSource sfxSource;                 // AudioSource for sound effects
+    public AudioClip managerWarningSound;         // Sound clip when the manager arrives
+
     [Header("Canvas References")]
     public GameObject instructionCanvas;          
     public GameObject dataEntryCanvas;            
@@ -98,6 +104,7 @@ public class RecordEntryManager : MonoBehaviour
     void Start()
     {
         ApplyCharacterLimits();
+        PlayBackgroundMusic();
         
         // Register clock-in with central manager
         if (MoneyManager.Instance != null)
@@ -111,6 +118,16 @@ public class RecordEntryManager : MonoBehaviour
         if (endCanvas) endCanvas.SetActive(false);
 
         waitingForStartClick = true;
+    }
+
+    void PlayBackgroundMusic()
+    {
+        if (bgmSource != null && backgroundMusic != null)
+        {
+            bgmSource.clip = backgroundMusic;
+            bgmSource.loop = true;
+            bgmSource.Play();
+        }
     }
 
     void Update()
@@ -248,6 +265,12 @@ public class RecordEntryManager : MonoBehaviour
         isBossActive = true;
         totalPenalties += slowPenaltyAmount; 
 
+        // Play the manager warning sound
+        if (sfxSource != null && managerWarningSound != null)
+        {
+            sfxSource.PlayOneShot(managerWarningSound);
+        }
+
         if (bossDialogueText != null)
         {
             string randomDialogue = bossDialogues[Random.Range(0, bossDialogues.Length)];
@@ -350,6 +373,13 @@ public class RecordEntryManager : MonoBehaviour
         hasRecordedPaycheck = true;
 
         gameActive = false;
+        
+        // Stop background music when the game ends (optional)
+        if (bgmSource != null && bgmSource.isPlaying)
+        {
+            bgmSource.Stop();
+        }
+
         if (instructionCanvas) instructionCanvas.SetActive(false);
         if (bossCanvas) bossCanvas.SetActive(false);
         if (dataEntryCanvas) dataEntryCanvas.SetActive(false);

@@ -66,7 +66,7 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float firstMinuteJobWindowSeconds = 20f;
 
     [Tooltip("Total number of 10-year decades before retirement (default 4 decades = Age 65).")]
-    [SerializeField] private int totalDecades = 4;
+    [SerializeField] private int totalDecades = 3;
 
     [Tooltip("Years added per cycle (default 10 years).")]
     [SerializeField] private int yearsPerDecade = 10;
@@ -80,8 +80,8 @@ public class MoneyManager : MonoBehaviour
 
     [Header("Spirit Drain & Therapy")]
     [SerializeField] private float passiveSpiritDrainPerSecond = 0f;
-    [SerializeField] private float therapistCost = 100f;
-    [SerializeField] private float therapistRestoreAmount = 300f;
+    [SerializeField] private float therapistCost = 200f;
+    [SerializeField] private float therapistRestoreAmount = 100f;
 
     [Header("Currency & Text Formatting")]
     [SerializeField] private string currencySymbol = "AU ";
@@ -838,7 +838,7 @@ public class MoneyManager : MonoBehaviour
                     if (loanBannerRightText != null)
                     {
                         loanBannerRightText.text = $"<color=#FF8A80><b>Pay for loan - {FormatMoney(currentInstallmentAmount)}</b></color>\n" +
-                                                   $"<size=85%><color=#FFE082>⚠️ Due this cycle ({loanCyclesRemaining} left)</color></size>";
+                                                   $"<size=85%><color=#FFE082> Due this cycle ({loanCyclesRemaining} left)</color></size>";
                     }
                 }
             }
@@ -1071,7 +1071,7 @@ public class MoneyManager : MonoBehaviour
             if (cycleStartLoanWarningText != null)
             {
                 cycleStartLoanWarningText.text =
-                    $"<color=#FF5252><b>⚠️ CYCLE START WARNING: ACTIVE LOAN</b></color>\n\n" +
+                    $"<color=#FF5252><b> CYCLE START WARNING: ACTIVE LOAN</b></color>\n\n" +
                     $"You currently have an active loan!\n" +
                     $"Installment due this cycle: <color=#FFE082><b>{FormatMoney(currentInstallmentAmount)}</b></color>\n" +
                     $"Remaining balance: <color=#FF8A80><b>{FormatMoney(activeLoanRemainingBalance)}</b></color> ({loanCyclesRemaining} cycle(s) left)\n\n" +
@@ -1094,7 +1094,7 @@ public class MoneyManager : MonoBehaviour
             decadeTransitionBgImage.sprite = customDecadeTransitionSprite;
 
         string payoutLine = maturedCount > 0
-            ? $"<color=#69F0AE><b>💰 Investment Return:</b> {FormatMoney(maturedPayout)} from {maturedCount} matured Fixed Deposit(s)!</color>\n"
+            ? $"<color=#69F0AE><b> Investment Return:</b> {FormatMoney(maturedPayout)} from {maturedCount} matured Fixed Deposit(s)!</color>\n"
             : $"<color=#B0BEC5><i>No investments matured this decade.</i></color>\n";
 
         float nextSalary = GetCurrentDecadeSalary();
@@ -1106,7 +1106,7 @@ public class MoneyManager : MonoBehaviour
                 $"<size=140%><b>10 YEARS HAVE PASSED...</b></size>\n" +
                 $"<color=#FFE082>You have aged from <b>{fromAge}</b> to <b>{toAge} Years Old</b>.</color>\n\n" +
                 $"{payoutLine}\n" +
-                $"<size=115%><b>📈 Career & Economy Update:</b></size>\n" +
+                $"<size=115%><b> Career & Economy Update:</b></size>\n" +
                 $"• Promoted Base Salary: <color=#69F0AE><b>{FormatMoney(nextSalary)}</b></color>\n" +
                 $"• Market Inflation (Games): <color=#FF8A80><b>{FormatMoney(nextGameCost)}</b></color>\n" +
                 $"• Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
@@ -1132,8 +1132,7 @@ public class MoneyManager : MonoBehaviour
         if (retirementScoreText != null)
         {
             retirementScoreText.text =
-                $"<size=140%><b>🎉 CASPIAN'S RETIREMENT & SETTLEMENT 🎉</b></size>\n" +
-                $"<size=115%>Age: <b>65 Years Old</b>  |  Career Span: <b>40 Years (4 Decades)</b></size>\n\n" +
+                $"<size=140%><b> CASPIAN'S RETIREMENT & SETTLEMENT </b></size>\n" +
                 $"<size=135%><b>FINAL LIFE SCORE: {finalLifeScore:N0} POINTS</b></size>\n\n" +
                 $"• Final Liquid Wealth: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
                 $"• Final Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
@@ -1154,7 +1153,7 @@ public class MoneyManager : MonoBehaviour
             if (therapistBodyText != null)
             {
                 therapistBodyText.text =
-                    $"<color=#FF5252><b>⚠️ MENTAL HEALTH CRISIS!</b></color>\n\n" +
+                    $"<color=#FF5252><b> MENTAL HEALTH CRISIS!</b></color>\n\n" +
                     $"Spirit has plummeted to <color=#FF1744><b>{currentSpirit:F0}%</b></color>.\n\n" +
                     $"Consult a licensed therapist for <b>{FormatMoney(therapistCost)}</b> to restore <b>+{therapistRestoreAmount:F0}% Spirit</b>?";
             }
@@ -1321,7 +1320,7 @@ public class MoneyManager : MonoBehaviour
         if (hudSpiritText != null)
         {
             if (currentSpirit < thresholdSpirit)
-                hudSpiritText.text = $"<color=#FF1744><b>SPIRIT: {currentSpirit:F0}% (CRITICAL)</b></color>";
+                hudSpiritText.text = $"<color=#FF1744><b>SPIRIT: {currentSpirit:F0}";
             else
                 hudSpiritText.text = $"<color=#A7FFEB>SPIRIT: {currentSpirit:F0}%</color>";
         }

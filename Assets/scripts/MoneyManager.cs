@@ -102,7 +102,7 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private float therapistCost = 100f;
 
     [Tooltip("Amount of Spirit restored by a therapy session (default 100 to fully recover).")]
-    [SerializeField] private float therapistRestoreAmount = 100f;
+    [SerializeField] private float therapistRestoreAmount = 300f;
 
     [Header("Currency & Text Formatting")]
     [SerializeField] private string currencySymbol = "AU ";
@@ -611,7 +611,7 @@ public class MoneyManager : MonoBehaviour
                 jobPromptBanner.SetActive(true);
                 if (jobPromptText != null)
                 {
-                    jobPromptText.text = $"<color=#FFD54F><b>⏰ CLOCK IN TO WORK!</b></color>\n" +
+                    jobPromptText.text = $"<color=#FFD54F><b> CLOCK IN TO WORK!</b></color>\n" +
                                          $"Time Remaining: <color=#FF1744><b>{Mathf.CeilToInt(secondsLeftToClockIn)}s</b></color>  |  " +
                                          $"Full Pay: <b>{FormatMoney(GetCurrentDecadeSalary())}</b>  " +
                                          $"(Late Penalty: <color=#FF5252>-{FormatMoney(GetLateJobPenalty())}</color>)";
@@ -640,7 +640,7 @@ public class MoneyManager : MonoBehaviour
                 jobPromptBanner.SetActive(true);
                 if (jobPromptText != null)
                 {
-                    jobPromptText.text = $"<color=#FF5252><b>❌ LATE CLOCK-IN FOR JOB!</b></color>\n" +
+                    jobPromptText.text = $"<color=#FF5252><b> LATE CLOCK-IN FOR JOB!</b></color>\n" +
                                          $"You missed the on-time deadline! A penalty of <b>-{FormatMoney(GetLateJobPenalty())}</b> will be docked from your wage.";
                 }
             }
@@ -1082,6 +1082,16 @@ public class MoneyManager : MonoBehaviour
             return;
         }
 
+        // Defensively restore time and decade state whenever we return to a
+        // game scene.  Mini-game managers (CarGame, Sea, Platformer, etc.) may
+        // have set Time.timeScale = 0 on game-over without restoring it before
+        // the scene transition, which would freeze the decade timer permanently.
+        if (!isGameOver)
+        {
+            if (Time.timeScale == 0f) Time.timeScale = 1f;
+            if (!isDecadeRunning)     isDecadeRunning = true;
+        }
+
         if (hudContainer != null) hudContainer.SetActive(true);
         RefreshSceneMoneyUI();
     }
@@ -1262,153 +1272,212 @@ public class MoneyManager : MonoBehaviour
     }
 
     private void BuildTherapistModal(Transform parent)
-    {
-        therapistModal = new GameObject("Therapist_Modal");
-        therapistModal.transform.SetParent(parent, false);
-        RectTransform tRect = therapistModal.AddComponent<RectTransform>();
-        tRect.anchorMin = Vector2.zero;
-        tRect.anchorMax = Vector2.one;
-        Image backdrop = therapistModal.AddComponent<Image>();
-        backdrop.color = new Color(0f, 0f, 0f, 0.85f);
-
-        GameObject box = new GameObject("TherapistBox");
-        box.transform.SetParent(therapistModal.transform, false);
-        RectTransform boxRect = box.AddComponent<RectTransform>();
-        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
-        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
-        boxRect.pivot = new Vector2(0.5f, 0.5f);
-        boxRect.sizeDelta = new Vector2(620, 340);
-        therapistBgImage = box.AddComponent<Image>();
-        therapistBgImage.color = new Color(0.14f, 0.14f, 0.18f, 1f);
-
-        GameObject textGO = new GameObject("TherapistText");
-        textGO.transform.SetParent(box.transform, false);
-        RectTransform textRect = textGO.AddComponent<RectTransform>();
-        textRect.anchorMin = new Vector2(0f, 0.35f);
-        textRect.anchorMax = new Vector2(1f, 1f);
-        textRect.offsetMin = new Vector2(20, 10);
-        textRect.offsetMax = new Vector2(-20, -15);
-        therapistBodyText = textGO.AddComponent<TextMeshProUGUI>();
-        therapistBodyText.fontSize = 18;
-        therapistBodyText.alignment = TextAlignmentOptions.Center;
-
-        // Button Container
-        GameObject btnContainer = new GameObject("Buttons");
-        btnContainer.transform.SetParent(box.transform, false);
-        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
-        bRect.anchorMin = new Vector2(0f, 0f);
-        bRect.anchorMax = new Vector2(1f, 0.35f);
-        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 20;
-        hlg.padding = new RectOffset(30, 30, 10, 20);
-        hlg.childControlWidth = true;
-        hlg.childControlHeight = true;
-
-        CreateButton(btnContainer.transform, "Pay 100 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
-        CreateButton(btnContainer.transform, "Endure & Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissTherapist);
-
-        therapistModal.SetActive(false);
-    }
-
-    private void BuildLowFundsBanner(Transform parent)
-    {
-        lowFundsBanner = new GameObject("LowFunds_Alert");
-        lowFundsBanner.transform.SetParent(parent, false);
-        RectTransform lfRect = lowFundsBanner.AddComponent<RectTransform>();
-        lfRect.anchorMin = new Vector2(0.5f, 0.5f);
-        lfRect.anchorMax = new Vector2(0.5f, 0.5f);
-        lfRect.pivot = new Vector2(0.5f, 0.5f);
-        lfRect.sizeDelta = new Vector2(600, 240);
-
-        lowFundsBgImage = lowFundsBanner.AddComponent<Image>();
-        lowFundsBgImage.color = new Color(0.18f, 0.12f, 0.12f, 0.98f);
-
-        GameObject textGO = new GameObject("Text");
-        textGO.transform.SetParent(lowFundsBanner.transform, false);
-        RectTransform textRect = textGO.AddComponent<RectTransform>();
-        textRect.anchorMin = new Vector2(0f, 0.35f);
-        textRect.anchorMax = new Vector2(1f, 1f);
-        textRect.offsetMin = new Vector2(20, 10);
-        textRect.offsetMax = new Vector2(-20, -10);
-        TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
-        txt.fontSize = 18;
-        txt.alignment = TextAlignmentOptions.Center;
-        txt.text = "<color=#FF5252><b>⚠️ LOW FUNDS WARNING (Balance < 50 AU)</b></color>\n\n" +
-                   "Your cash is critically low! If you maintain a good credit score and can repay across future iterations, " +
-                   "you can visit the Bank to avail a <b>Personal Loan</b>.";
-
-        GameObject btnContainer = new GameObject("Buttons");
-        btnContainer.transform.SetParent(lowFundsBanner.transform, false);
-        RectTransform bRect = btnContainer.AddComponent<RectTransform>();
-        bRect.anchorMin = new Vector2(0f, 0f);
-        bRect.anchorMax = new Vector2(1f, 0.35f);
-        HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
-        hlg.spacing = 20;
-        hlg.padding = new RectOffset(40, 40, 10, 20);
-        hlg.childControlWidth = true;
-        hlg.childControlHeight = true;
-
-        CreateButton(btnContainer.transform, "Visit Bank", new Color(0.15f, 0.45f, 0.7f), OpenBankSceneFromAlert);
-        CreateButton(btnContainer.transform, "Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissLowFundsAlert);
-
-        lowFundsBanner.SetActive(false);
-    }
-
-    private void BuildDecadeTransitionModal(Transform parent)
 {
-    decadeTransitionModal = new GameObject("DecadeTransition_Modal");
-    decadeTransitionModal.transform.SetParent(parent, false);
-    RectTransform dtRect = decadeTransitionModal.AddComponent<RectTransform>();
-    dtRect.anchorMin = Vector2.zero;
-    dtRect.anchorMax = Vector2.one;
-    dtRect.offsetMin = Vector2.zero;
-    dtRect.offsetMax = Vector2.zero;
+    therapistModal = new GameObject("Therapist_Modal");
+    therapistModal.transform.SetParent(parent, false);
+    RectTransform tRect = therapistModal.AddComponent<RectTransform>();
+    tRect.anchorMin = Vector2.zero;
+    tRect.anchorMax = Vector2.one;
+    tRect.offsetMin = Vector2.zero;
+    tRect.offsetMax = Vector2.zero;
 
-    // Semi-transparent dark backdrop
-    Image backdrop = decadeTransitionModal.AddComponent<Image>();
+    Image backdrop = therapistModal.AddComponent<Image>();
     backdrop.color = new Color(0f, 0f, 0f, 0.85f);
 
-    // Main Modal Box
-    GameObject box = new GameObject("DecadeBox");
-    box.transform.SetParent(decadeTransitionModal.transform, false);
+    // Main Modal Box (Slightly wider to accommodate the longer button comfortably)
+    GameObject box = new GameObject("TherapistBox");
+    box.transform.SetParent(therapistModal.transform, false);
     RectTransform boxRect = box.AddComponent<RectTransform>();
     boxRect.anchorMin = new Vector2(0.5f, 0.5f);
     boxRect.anchorMax = new Vector2(0.5f, 0.5f);
     boxRect.pivot = new Vector2(0.5f, 0.5f);
-    boxRect.sizeDelta = new Vector2(760, 500);
+    boxRect.sizeDelta = new Vector2(660, 340);
 
-    decadeTransitionBgImage = box.AddComponent<Image>();
-    decadeTransitionBgImage.color = new Color(0.10f, 0.12f, 0.16f, 1f);
+    therapistBgImage = box.AddComponent<Image>();
+    therapistBgImage.color = new Color(0.14f, 0.14f, 0.18f, 1f);
 
-    // Text Area (Leaving space at the bottom for the button)
-    GameObject textGO = new GameObject("DecadeText");
+    // Text Area
+    GameObject textGO = new GameObject("TherapistText");
     textGO.transform.SetParent(box.transform, false);
     RectTransform textRect = textGO.AddComponent<RectTransform>();
-    textRect.anchorMin = new Vector2(0f, 0.25f); // Leaves bottom 25% clear for the button
+    textRect.anchorMin = new Vector2(0f, 0.32f);
     textRect.anchorMax = new Vector2(1f, 1f);
-    textRect.offsetMin = new Vector2(40, 20);
-    textRect.offsetMax = new Vector2(-40, -30);
+    textRect.offsetMin = new Vector2(30, 10);
+    textRect.offsetMax = new Vector2(-30, -20);
 
-    decadeTransitionText = textGO.AddComponent<TextMeshProUGUI>();
-    decadeTransitionText.fontSize = 18;
-    decadeTransitionText.alignment = TextAlignmentOptions.Center;
-    decadeTransitionText.enableWordWrapping = true;
+    therapistBodyText = textGO.AddComponent<TextMeshProUGUI>();
+    therapistBodyText.fontSize = 17;
+    therapistBodyText.alignment = TextAlignmentOptions.Center;
+    therapistBodyText.enableWordWrapping = true;
 
-    // Create the button using your method
-    Button nextDecadeBtn = CreateButton(box.transform, "Begin Next Decade (10 Mins)", new Color(0.15f, 0.65f, 0.35f), BeginNextDecade);
+    // Button Container Setup
+    GameObject btnContainer = new GameObject("Buttons");
+    btnContainer.transform.SetParent(box.transform, false);
+    RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+    bRect.anchorMin = new Vector2(0f, 0f);
+    bRect.anchorMax = new Vector2(1f, 0.32f);
+    bRect.offsetMin = new Vector2(20, 15);
+    bRect.offsetMax = new Vector2(-20, -5);
+
+    HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+    hlg.spacing = 20;
+    hlg.childControlWidth = false; // Prevents Unity from forcing buttons to span the whole width
+    hlg.childControlHeight = true;
+    hlg.childForceExpandWidth = false;
+    hlg.childForceExpandHeight = false;
+    hlg.childAlignment = TextAnchor.MiddleCenter; // Centers the button group nicely
+
+    // Create buttons
+    Button payBtn = CreateButton(btnContainer.transform, "Pay 300 AU (Therapy)", new Color(0.1f, 0.55f, 0.3f), PayTherapist);
+    Button dismissBtn = CreateButton(btnContainer.transform, "Endure & Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissTherapist);
+
+    // Give each button a fixed layout size so they look professional and balanced
+    LayoutElement payLe = payBtn.gameObject.AddComponent<LayoutElement>();
+    payLe.preferredWidth = 210; // Wider to fit text comfortably without wrapping
+    payLe.preferredHeight = 42;
+
+    LayoutElement dismissLe = dismissBtn.gameObject.AddComponent<LayoutElement>();
+    dismissLe.preferredWidth = 170;
+    dismissLe.preferredHeight = 42;
+
+    therapistModal.SetActive(false);
+}
+
+    private void BuildLowFundsBanner(Transform parent)
+{
+    lowFundsBanner = new GameObject("LowFunds_Alert");
+    lowFundsBanner.transform.SetParent(parent, false);
+    RectTransform lfRect = lowFundsBanner.AddComponent<RectTransform>();
+    lfRect.anchorMin = new Vector2(0.5f, 0.5f);
+    lfRect.anchorMax = new Vector2(0.5f, 0.5f);
+    lfRect.pivot = new Vector2(0.5f, 0.5f);
+    lfRect.sizeDelta = new Vector2(620, 260);
+
+    lowFundsBgImage = lowFundsBanner.AddComponent<Image>();
+    lowFundsBgImage.color = new Color(0.18f, 0.12f, 0.12f, 0.98f);
+
+    // Text Area (Gives plenty of padding so text doesn't touch edges)
+    GameObject textGO = new GameObject("Text");
+    textGO.transform.SetParent(lowFundsBanner.transform, false);
+    RectTransform textRect = textGO.AddComponent<RectTransform>();
+    textRect.anchorMin = new Vector2(0f, 0.32f);
+    textRect.anchorMax = new Vector2(1f, 1f);
+    textRect.offsetMin = new Vector2(30, 10);
+    textRect.offsetMax = new Vector2(-30, -15);
     
-    // Position the button nicely at the bottom center of the box
-    RectTransform btnRect = nextDecadeBtn.GetComponent<RectTransform>();
-    if (btnRect != null)
+    TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
+    txt.fontSize = 17;
+    txt.alignment = TextAlignmentOptions.Center;
+    txt.enableWordWrapping = true;
+    txt.text = "<color=#FF5252><b>⚠️ LOW FUNDS WARNING (Balance < 50 AU)</b></color>\n\n" +
+               "Your cash is critically low! If you maintain a good credit score and can repay across future iterations, " +
+               "you can visit the Bank to avail a <b>Personal Loan</b>.";
+
+    // Button Container Setup
+    GameObject btnContainer = new GameObject("Buttons");
+    btnContainer.transform.SetParent(lowFundsBanner.transform, false);
+    RectTransform bRect = btnContainer.AddComponent<RectTransform>();
+    bRect.anchorMin = new Vector2(0f, 0f);
+    bRect.anchorMax = new Vector2(1f, 0.32f);
+    bRect.offsetMin = new Vector2(20, 15);
+    bRect.offsetMax = new Vector2(-20, -5);
+
+    HorizontalLayoutGroup hlg = btnContainer.AddComponent<HorizontalLayoutGroup>();
+    hlg.spacing = 20;
+    hlg.childControlWidth = false; // Prevents Unity from forcing buttons to fill the container width
+    hlg.childControlHeight = true;
+    hlg.childForceExpandWidth = false;
+    hlg.childForceExpandHeight = false;
+    hlg.childAlignment = TextAnchor.MiddleCenter; // Centers the buttons nicely as a group
+
+    // Create buttons
+    Button bankBtn = CreateButton(btnContainer.transform, "Visit Bank", new Color(0.15f, 0.45f, 0.7f), OpenBankSceneFromAlert);
+    Button dismissBtn = CreateButton(btnContainer.transform, "Dismiss", new Color(0.35f, 0.35f, 0.4f), DismissLowFundsAlert);
+
+    // Give each button fixed, professional dimensions via LayoutElement
+    LayoutElement bankLe = bankBtn.gameObject.AddComponent<LayoutElement>();
+    bankLe.preferredWidth = 160;
+    bankLe.preferredHeight = 42;
+
+    LayoutElement dismissLe = dismissBtn.gameObject.AddComponent<LayoutElement>();
+    dismissLe.preferredWidth = 120;
+    dismissLe.preferredHeight = 42;
+
+    lowFundsBanner.SetActive(false);
+}
+
+    private void BuildDecadeTransitionModal(Transform parent)
     {
-        btnRect.anchorMin = new Vector2(0.25f, 0.06f);
-        btnRect.anchorMax = new Vector2(0.75f, 0.18f);
+        decadeTransitionModal = new GameObject("DecadeTransition_Modal");
+        decadeTransitionModal.transform.SetParent(parent, false);
+        RectTransform dtRect = decadeTransitionModal.AddComponent<RectTransform>();
+        dtRect.anchorMin = Vector2.zero;
+        dtRect.anchorMax = Vector2.one;
+        dtRect.offsetMin = Vector2.zero;
+        dtRect.offsetMax = Vector2.zero;
+
+        // Semi-transparent dark backdrop
+        Image backdrop = decadeTransitionModal.AddComponent<Image>();
+        backdrop.color = new Color(0f, 0f, 0f, 0.85f);
+
+        // Main Modal Box — fixed size, centred
+        GameObject box = new GameObject("DecadeBox");
+        box.transform.SetParent(decadeTransitionModal.transform, false);
+        RectTransform boxRect = box.AddComponent<RectTransform>();
+        boxRect.anchorMin = new Vector2(0.5f, 0.5f);
+        boxRect.anchorMax = new Vector2(0.5f, 0.5f);
+        boxRect.pivot    = new Vector2(0.5f, 0.5f);
+        boxRect.sizeDelta = new Vector2(760, 500);
+        decadeTransitionBgImage = box.AddComponent<Image>();
+        decadeTransitionBgImage.color = new Color(0.10f, 0.12f, 0.16f, 1f);
+
+        // ---- Text area: top 78% of the box ----
+        GameObject textGO = new GameObject("DecadeText");
+        textGO.transform.SetParent(box.transform, false);
+        RectTransform textRect = textGO.AddComponent<RectTransform>();
+        textRect.anchorMin = new Vector2(0f, 0.22f);
+        textRect.anchorMax = new Vector2(1f, 1f);
+        textRect.offsetMin = new Vector2(40, 10);
+        textRect.offsetMax = new Vector2(-40, -24);
+        decadeTransitionText = textGO.AddComponent<TextMeshProUGUI>();
+        decadeTransitionText.fontSize = 17;
+        decadeTransitionText.alignment = TextAlignmentOptions.Top;
+        decadeTransitionText.enableWordWrapping = true;
+        decadeTransitionText.overflowMode = TextOverflowModes.Truncate;
+
+        // ---- Button: bottom 18% of the box, horizontally centred ----
+        GameObject btnGO = new GameObject("BeginNextDecadeBtn");
+        btnGO.transform.SetParent(box.transform, false);
+        RectTransform btnRect = btnGO.AddComponent<RectTransform>();
+        btnRect.anchorMin = new Vector2(0.20f, 0.04f);
+        btnRect.anchorMax = new Vector2(0.80f, 0.18f);
         btnRect.offsetMin = Vector2.zero;
         btnRect.offsetMax = Vector2.zero;
-    }
+        Image btnImg = btnGO.AddComponent<Image>();
+        btnImg.color = new Color(0.15f, 0.65f, 0.35f);
+        Button nextDecadeBtn = btnGO.AddComponent<Button>();
+        ColorBlock cb = nextDecadeBtn.colors;
+        cb.normalColor      = new Color(0.15f, 0.65f, 0.35f);
+        cb.highlightedColor = new Color(0.20f, 0.80f, 0.45f);
+        cb.pressedColor     = new Color(0.10f, 0.50f, 0.25f);
+        nextDecadeBtn.colors = cb;
+        nextDecadeBtn.onClick.AddListener(BeginNextDecade);
 
-    decadeTransitionModal.SetActive(false);
-}
+        GameObject btnLbl = new GameObject("Label");
+        btnLbl.transform.SetParent(btnGO.transform, false);
+        RectTransform lblRect = btnLbl.AddComponent<RectTransform>();
+        lblRect.anchorMin = Vector2.zero;
+        lblRect.anchorMax = Vector2.one;
+        lblRect.offsetMin = Vector2.zero;
+        lblRect.offsetMax = Vector2.zero;
+        TextMeshProUGUI btnTxt = btnLbl.AddComponent<TextMeshProUGUI>();
+        btnTxt.text = "<b>Begin Next Decade (10 Mins)</b>";
+        btnTxt.fontSize = 18;
+        btnTxt.alignment = TextAlignmentOptions.Center;
+        btnTxt.color = Color.white;
+
+        decadeTransitionModal.SetActive(false);
+    }
 
     private void BuildRetirementModal(Transform parent)
     {
@@ -1417,10 +1486,13 @@ public class MoneyManager : MonoBehaviour
         RectTransform rRect = retirementModal.AddComponent<RectTransform>();
         rRect.anchorMin = Vector2.zero;
         rRect.anchorMax = Vector2.one;
+        rRect.offsetMin = Vector2.zero;
+        rRect.offsetMax = Vector2.zero;
 
         Image backdrop = retirementModal.AddComponent<Image>();
         backdrop.color = new Color(0f, 0f, 0f, 0.92f);
 
+        // --- Box ---
         GameObject box = new GameObject("RetirementBox");
         box.transform.SetParent(retirementModal.transform, false);
         RectTransform boxRect = box.AddComponent<RectTransform>();
@@ -1428,22 +1500,52 @@ public class MoneyManager : MonoBehaviour
         boxRect.anchorMax = new Vector2(0.5f, 0.5f);
         boxRect.pivot = new Vector2(0.5f, 0.5f);
         boxRect.sizeDelta = new Vector2(800, 560);
-
         retirementBgImage = box.AddComponent<Image>();
         retirementBgImage.color = new Color(0.10f, 0.11f, 0.15f, 1f);
 
+        // --- Text area: top 80% ---
         GameObject textGO = new GameObject("RetirementText");
         textGO.transform.SetParent(box.transform, false);
         RectTransform textRect = textGO.AddComponent<RectTransform>();
-        textRect.anchorMin = new Vector2(0f, 0.18f);
+        textRect.anchorMin = new Vector2(0f, 0.20f);
         textRect.anchorMax = new Vector2(1f, 1f);
         textRect.offsetMin = new Vector2(30, 10);
         textRect.offsetMax = new Vector2(-30, -20);
         retirementScoreText = textGO.AddComponent<TextMeshProUGUI>();
         retirementScoreText.fontSize = 17;
         retirementScoreText.alignment = TextAlignmentOptions.Center;
+        retirementScoreText.enableWordWrapping = true;
 
-        CreateButton(box.transform, "Restart Life Simulation", new Color(0.2f, 0.6f, 0.85f), ResetLifeStats);
+        // --- Button: bottom 16%, centred ---
+        GameObject btnGO = new GameObject("RestartBtn");
+        btnGO.transform.SetParent(box.transform, false);
+        RectTransform btnRect = btnGO.AddComponent<RectTransform>();
+        btnRect.anchorMin = new Vector2(0.20f, 0.04f);
+        btnRect.anchorMax = new Vector2(0.80f, 0.17f);
+        btnRect.offsetMin = Vector2.zero;
+        btnRect.offsetMax = Vector2.zero;
+        Image btnImg = btnGO.AddComponent<Image>();
+        btnImg.color = new Color(0.2f, 0.6f, 0.85f);
+        Button restartBtn = btnGO.AddComponent<Button>();
+        ColorBlock cb = restartBtn.colors;
+        cb.normalColor      = new Color(0.2f,  0.6f,  0.85f);
+        cb.highlightedColor = new Color(0.3f,  0.75f, 1.0f);
+        cb.pressedColor     = new Color(0.15f, 0.45f, 0.65f);
+        restartBtn.colors = cb;
+        restartBtn.onClick.AddListener(ResetLifeStats);
+
+        GameObject btnLbl = new GameObject("Label");
+        btnLbl.transform.SetParent(btnGO.transform, false);
+        RectTransform lblRect = btnLbl.AddComponent<RectTransform>();
+        lblRect.anchorMin = Vector2.zero;
+        lblRect.anchorMax = Vector2.one;
+        lblRect.offsetMin = Vector2.zero;
+        lblRect.offsetMax = Vector2.zero;
+        TextMeshProUGUI btnTxt = btnLbl.AddComponent<TextMeshProUGUI>();
+        btnTxt.text = "<b>Restart Life Simulation</b>";
+        btnTxt.fontSize = 18;
+        btnTxt.alignment = TextAlignmentOptions.Center;
+        btnTxt.color = Color.white;
 
         retirementModal.SetActive(false);
     }

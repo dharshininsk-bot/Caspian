@@ -78,6 +78,7 @@ public class ShopManager : MonoBehaviour
     }
 
     // Called when clicking an item button in the shop
+    // Called when clicking an item button in the shop
     public void BuyItem(string itemName)
     {
         // Remember which item was selected/purchased
@@ -109,6 +110,14 @@ public class ShopManager : MonoBehaviour
             }
             UpdateUI();
 
+            // Enable the Play button since funds are sufficient
+            if (playButton != null)
+            {
+                playButton.interactable = true; 
+                // Alternatively, if you want to completely hide it instead of just disabling:
+                // playButton.gameObject.SetActive(true);
+            }
+
             // Load requested item sprite
             Sprite itemSprite = Resources.Load<Sprite>(itemName);
             if (displayedItemImage != null)
@@ -128,6 +137,15 @@ public class ShopManager : MonoBehaviour
         {
             // Not enough money -> Show noMoney sprite
             Debug.Log("Not enough money!");
+
+            // Disable the Play button since they cannot afford it
+            if (playButton != null)
+            {
+                playButton.interactable = false;
+                // Alternatively, if you want to completely hide it:
+                // playButton.gameObject.SetActive(false);
+            }
+
             Sprite noMoneySprite = Resources.Load<Sprite>("noMoney");
             if (displayedItemImage != null)
             {
@@ -144,7 +162,6 @@ public class ShopManager : MonoBehaviour
         if (statsCanvas != null) statsCanvas.SetActive(false);
         if (buyedCanvas != null) buyedCanvas.SetActive(true);
     }
-
     // Called when clicking the blue money/spirit button at the bottom right
     public void OpenStatsCanvas()
     {

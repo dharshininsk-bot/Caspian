@@ -4911,8 +4911,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RecordEntryManager
   totalRowsInTable: 6
-  recordsNeededToComplete: 1
-  timeLimitPerRecord: 10
+  recordsNeededToComplete: 6
+  timeLimitPerRecord: 15
   slowPenaltyAmount: 25
   instructionCanvas: {fileID: 1790608084}
   dataEntryCanvas: {fileID: 403305096}

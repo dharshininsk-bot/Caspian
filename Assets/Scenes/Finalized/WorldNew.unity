@@ -3378,7 +3378,7 @@ MonoBehaviour:
   startingAge: 25
   thresholdMoney: 50
   thresholdSpirit: 20
-  cycleDurationSeconds: 180
+  cycleDurationSeconds: 60
   firstMinuteJobWindowSeconds: 60
   totalDecades: 4
   yearsPerDecade: 10
@@ -3415,7 +3415,22 @@ MonoBehaviour:
   isLateForJob: 0
   isTherapistModalOpen: 0
   isLowFundsAlertOpen: 0
+  isGameOver: 0
+  savedFdHistory: []
+  savedLoanHistory: []
+  savedEmergencyHistory: []
+  savedActiveFdAmount: 20000
+  savedActiveLoanAmount: 100000
+  savedActiveEmergencyAmount: 45000
+  savedCreditScore: 780
+  savedNetWorth: 1000
+  hasSavedBankData: 0
   activeInvestments: []
+  decadeJobSpiritCosts:
+  - 50
+  - 75
+  - 100
+  - 125
 --- !u!4 &2014226181
 Transform:
   m_ObjectHideFlags: 0

@@ -339,7 +339,7 @@ public class BankManager : MonoBehaviour
 
                     if (fdHistory.Count == 0)
                     {
-                        fdTable += "<i><color=#90A4AE>No deposits recorded yet. Apply below to start earning guaranteed interest!</color></i>\n";
+                        fdTable += "<i><color=#40484d>No deposits recorded yet. Apply below to start earning guaranteed interest!</color></i>\n";
                     }
                     else
                     {
@@ -365,7 +365,7 @@ public class BankManager : MonoBehaviour
 
                     if (loanHistory.Count == 0)
                     {
-                        loanTable += "<i><color=#90A4AE>No loan records found. Apply below to request funding based on credit score.</color></i>\n";
+                        loanTable += "<i><color=#40484d>No loan records found. Apply below to request funding based on credit score.</color></i>\n";
                     }
                     else
                     {
@@ -391,7 +391,7 @@ public class BankManager : MonoBehaviour
 
                     if (emergencyHistory.Count == 0)
                     {
-                        emgTable += "<i><color=#90A4AE>No emergency reserves deposited yet. Save cash to protect against burnout & crises.</color></i>\n";
+                        emgTable += "<i><color=#40484d>No emergency reserves deposited yet. Save cash to protect against burnout & crises.</color></i>\n";
                     }
                     else
                     {

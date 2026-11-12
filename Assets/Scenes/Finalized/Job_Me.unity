@@ -4913,7 +4913,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RecordEntryManager
   totalRowsInTable: 6
-  recordsNeededToComplete: 2
+  recordsNeededToComplete: 6
   timeLimitPerRecord: 15
   slowPenaltyAmount: 25
   bgmSource: {fileID: 615891136}

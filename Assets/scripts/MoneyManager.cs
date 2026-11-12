@@ -93,6 +93,18 @@ public class MoneyManager : MonoBehaviour
     public Sprite customRetirementSprite;
     public Sprite customLowFundsSprite;
 
+    [Header("Retirement Home Canvas (Scene UI)")]
+    [Tooltip("Assign the 'Home' Canvas from the scene (auto-found by name 'Home' if left empty).")]
+    public GameObject homeRetirementCanvas;
+    [Tooltip("Assign the 'Panel' Image inside Home Canvas (auto-found if left empty).")]
+    public Image homePanelImage;
+    [Tooltip("Assign the 'Score' TextMeshProUGUI inside Home Canvas (auto-found if left empty).")]
+    public TextMeshProUGUI homeScoreText;
+    [Tooltip("Assign the 'Remarks' TextMeshProUGUI inside Home Canvas (auto-found if left empty).")]
+    public TextMeshProUGUI homeRemarksText;
+    [Tooltip("Assign the Retry Button inside Home Canvas (auto-found if left empty).")]
+    public Button homeRetryButton;
+
     // =========================================================================
     // RUNTIME STATE
     // =========================================================================
@@ -240,11 +252,13 @@ public class MoneyManager : MonoBehaviour
 
     // Career & Statistics
     private float totalLifetimeEarnings = 0f;
+    private float totalWorkEarnings = 0f;
     private float totalInvestmentPayouts = 0f;
     private int completedJobShifts = 0;
     private int onTimeClockIns = 0;
     private int lateClockIns = 0;
     private int therapistVisits = 0;
+    private bool hasRetired = false;
 
     // Events
     public static event Action<float> OnMoneyChanged;
@@ -363,6 +377,7 @@ public class MoneyManager : MonoBehaviour
     private void Start()
     {
         BuildPersistentUI();
+        SetHomeCanvasVisible(false);
 
         string activeScene = SceneManager.GetActiveScene().name;
         if (IsExcludedScene(activeScene))
@@ -385,6 +400,17 @@ public class MoneyManager : MonoBehaviour
         {
             if (hudContainer != null && hudContainer.activeSelf)
                 hudContainer.SetActive(false);
+            return;
+        }
+
+        if (hasRetired)
+        {
+            if (hudContainer != null && hudContainer.activeSelf)
+                hudContainer.SetActive(false);
+            if (jobPromptBanner != null && jobPromptBanner.activeSelf)
+                jobPromptBanner.SetActive(false);
+            if (persistentHUDCanvas != null && persistentHUDCanvas.gameObject.activeSelf)
+                persistentHUDCanvas.gameObject.SetActive(false);
             return;
         }
 
@@ -498,11 +524,18 @@ public class MoneyManager : MonoBehaviour
 
         activeInvestments.Clear();
         totalLifetimeEarnings = 0f;
+        totalWorkEarnings = 0f;
         totalInvestmentPayouts = 0f;
         completedJobShifts = 0;
         onTimeClockIns = 0;
         lateClockIns = 0;
         therapistVisits = 0;
+        hasRetired = false;
+        SetHomeCanvasVisible(false);
+        if (persistentHUDCanvas != null)
+            persistentHUDCanvas.gameObject.SetActive(true);
+        if (hudContainer != null && !IsExcludedScene(SceneManager.GetActiveScene().name))
+            hudContainer.SetActive(true);
 
         OnMoneyChanged?.Invoke(currentMoney);
         OnSpiritChanged?.Invoke(currentSpirit);
@@ -525,6 +558,7 @@ public class MoneyManager : MonoBehaviour
 
         currentMoney += amount;
         totalLifetimeEarnings += amount;
+        totalWorkEarnings += amount;
 
         PlayProceduralSound(SoundType.CashDing);
         Debug.Log($"[MoneyManager] Earned +{FormatMoney(amount)}. Balance: {FormatMoney(currentMoney)}");
@@ -1216,11 +1250,10 @@ public class MoneyManager : MonoBehaviour
 
     private void TriggerRetirementScreen()
     {
-        if (retirementModal == null) return;
-        retirementModal.SetActive(true);
-
-        if (retirementBgImage != null && customRetirementSprite != null)
-            retirementBgImage.sprite = customRetirementSprite;
+        hasRetired = true;
+        CloseAllModals();
+        if (hudContainer != null) hudContainer.SetActive(false);
+        if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(false);
 
         float wealthScore = currentMoney * 2.0f;
         float spiritScore = currentSpirit * 25.0f;
@@ -1228,22 +1261,214 @@ public class MoneyManager : MonoBehaviour
         float careerScore = (onTimeClockIns * 150f) - (lateClockIns * 80f) + (completedJobShifts * 100f);
         float finalLifeScore = Mathf.Max(0f, wealthScore + spiritScore + investmentScore + careerScore);
 
-        string loanStatusLine = "";
+        string endingName = DetermineRetirementEnding(finalLifeScore, out string endingTitle, out string endingRemark);
+
+        // Enable and populate the scene's 'Home' Canvas
+        ResolveHomeRetirementUI();
+        if (homeRetirementCanvas != null)
+        {
+            homeRetirementCanvas.SetActive(true);
+
+            if (homePanelImage != null)
+            {
+                Sprite loadedSprite = LoadEndingSpriteByName(endingName);
+                if (loadedSprite != null)
+                {
+                    homePanelImage.sprite = loadedSprite;
+                }
+            }
+
+            if (homeScoreText != null)
+            {
+                homeScoreText.text = $"{finalLifeScore:N0}";
+            }
+
+            if (homeRemarksText != null)
+            {
+                string loanStatusLine = hasUnpaidLoanAfterRetirement
+                    ? $"\nUnpaid Loan: {FormatMoney(activeLoanRemainingBalance)}"
+                    : "";
+
+                homeRemarksText.text =
+                    $"<b>{endingTitle}</b>\n" +
+                    $"{endingRemark}\n\n" +
+                    $"Wealth: {FormatMoney(currentMoney)} | Spirit: {currentSpirit:F0}%\n" +
+                    $"Work Earned: {FormatMoney(totalWorkEarnings)} | FD Earned: {FormatMoney(totalInvestmentPayouts)}\n" +
+                    $"Credit Score: {currentCreditScore}" +
+                    loanStatusLine;
+            }
+            return;
+        }
+
+        // Fallback procedural modal if 'Home' Canvas is not present in the active scene
+        if (retirementModal == null) return;
+        retirementModal.SetActive(true);
+
+        if (retirementBgImage != null && customRetirementSprite != null)
+            retirementBgImage.sprite = customRetirementSprite;
+
+        string fallbackLoanLine = "";
         if (hasUnpaidLoanAfterRetirement)
         {
-            loanStatusLine = $"\n• Unpaid Post-Retirement Loan: <color=#FF5252><b>{FormatMoney(activeLoanRemainingBalance)} (Unsettled)</b></color>";
+            fallbackLoanLine = $"\n• Unpaid Post-Retirement Loan: <color=#FF5252><b>{FormatMoney(activeLoanRemainingBalance)} (Unsettled)</b></color>";
         }
 
         if (retirementScoreText != null)
         {
             retirementScoreText.text =
-                $"<size=140%><b> CASPIAN'S RETIREMENT & SETTLEMENT </b></size>\n" +
+                $"<size=140%><b> CASPIAN'S RETIREMENT & SETTLEMENT ({endingTitle}) </b></size>\n" +
                 $"<size=135%><b>FINAL LIFE SCORE: {finalLifeScore:N0} POINTS</b></size>\n\n" +
                 $"• Final Liquid Wealth: <color=#69F0AE><b>{FormatMoney(currentMoney)}</b></color>\n" +
                 $"• Final Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
                 $"• Final Mental Spirit: <color=#A7FFEB><b>{currentSpirit:F0}%</b></color>\n" +
                 $"• Lifetime Investment Returns: <color=#FFE082><b>{FormatMoney(totalInvestmentPayouts)}</b></color>" +
-                loanStatusLine;
+                fallbackLoanLine;
+        }
+    }
+
+    private string DetermineRetirementEnding(float finalLifeScore, out string title, out string remark)
+    {
+        // 1. LoanNotPaid: Retired with an unpaid loan balance
+        if (hasUnpaidLoanAfterRetirement)
+        {
+            title = "The Indebted Retiree";
+            remark = "You reached retirement with an unsettled loan hanging over your golden years.";
+            return "LoanNotPaid";
+        }
+
+        // 2. ZenMaster: Reached top overall value (high wealth, high spirit, and high life score)
+        if (currentSpirit >= 90f && currentMoney >= 500f && finalLifeScore >= 3500f)
+        {
+            title = "The Zen Master";
+            remark = "You achieved peak balance—high wealth, peaceful spirit, and maximum life value.";
+            return "ZenMaster";
+        }
+
+        // 3. FDMaster: Earned the most through Fixed Deposits
+        if (totalInvestmentPayouts > 0f && totalInvestmentPayouts >= totalWorkEarnings)
+        {
+            title = "The FD Master";
+            remark = "Your smart Fixed Deposit investments earned you the most wealth.";
+            return "FDMaster";
+        }
+
+        // 4. Worker: Earned the most through dedicated work shifts
+        if (completedJobShifts >= 3 && totalWorkEarnings > totalInvestmentPayouts)
+        {
+            title = "The Hard Worker";
+            remark = "Through steady shifts and hard work, you built your retirement fortune.";
+            return "Worker";
+        }
+
+        // 5. Classic: Default ending when no special condition is met
+        title = "The Classic Retiree";
+        remark = "You lived a steady, classic life and reached retirement safely.";
+        return "Classic";
+    }
+
+    private Sprite LoadEndingSpriteByName(string spriteName)
+    {
+        if (string.IsNullOrEmpty(spriteName)) return null;
+
+        // 1. Try Resources folder (Resources/EndScreen/<name> or Resources/<name>)
+        Sprite resSprite = Resources.Load<Sprite>($"EndScreen/{spriteName}");
+        if (resSprite != null) return resSprite;
+
+        resSprite = Resources.Load<Sprite>(spriteName);
+        if (resSprite != null) return resSprite;
+
+#if UNITY_EDITOR
+        // 2. Editor fallback: load directly from Assets/EndScreen by file name
+        string[] guids = UnityEditor.AssetDatabase.FindAssets(spriteName, new[] { "Assets/EndScreen" });
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[i]);
+            string fileName = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (string.Equals(fileName, spriteName, StringComparison.OrdinalIgnoreCase))
+            {
+                Sprite editorSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(path);
+                if (editorSprite != null) return editorSprite;
+            }
+        }
+#endif
+        Debug.LogWarning($"[MoneyManager] Could not find ending sprite named '{spriteName}' in Resources/EndScreen or Assets/EndScreen.");
+        return null;
+    }
+
+    private void ResolveHomeRetirementUI()
+    {
+        if (homeRetirementCanvas == null)
+        {
+            Canvas[] allCanvases = Resources.FindObjectsOfTypeAll<Canvas>();
+            for (int i = 0; i < allCanvases.Length; i++)
+            {
+                Canvas c = allCanvases[i];
+                if (c != null && c.gameObject.scene.IsValid() && c.gameObject.name == "Home")
+                {
+                    homeRetirementCanvas = c.gameObject;
+                    break;
+                }
+            }
+        }
+
+        if (homeRetirementCanvas != null)
+        {
+            if (homePanelImage == null)
+            {
+                Transform panelTr = homeRetirementCanvas.transform.Find("Panel");
+                if (panelTr != null) homePanelImage = panelTr.GetComponent<Image>();
+            }
+
+            if (homeScoreText == null)
+            {
+                Transform scoreTr = homeRetirementCanvas.transform.Find("Score");
+                if (scoreTr != null) homeScoreText = scoreTr.GetComponent<TextMeshProUGUI>();
+            }
+
+            if (homeRemarksText == null)
+            {
+                Transform remarksTr = homeRetirementCanvas.transform.Find("Remarks");
+                if (remarksTr != null) homeRemarksText = remarksTr.GetComponent<TextMeshProUGUI>();
+            }
+
+            if (homeRetryButton == null)
+            {
+                Transform retryTr = homeRetirementCanvas.transform.Find("Retry")
+                                 ?? homeRetirementCanvas.transform.Find("RetryButton")
+                                 ?? homeRetirementCanvas.transform.Find("Button");
+                if (retryTr != null)
+                {
+                    homeRetryButton = retryTr.GetComponent<Button>();
+                }
+                if (homeRetryButton == null)
+                {
+                    homeRetryButton = homeRetirementCanvas.GetComponentInChildren<Button>(true);
+                }
+            }
+
+            if (homeRetryButton != null)
+            {
+                homeRetryButton.onClick.RemoveListener(RestartLifeSimulation);
+                homeRetryButton.onClick.AddListener(RestartLifeSimulation);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Public hook for the Retry button on the Retirement Canvas (can also be assigned in Inspector OnClick).
+    /// </summary>
+    public void OnRetryButtonClicked()
+    {
+        PlayProceduralSound(SoundType.Click);
+        RestartLifeSimulation();
+    }
+
+    private void SetHomeCanvasVisible(bool visible)
+    {
+        ResolveHomeRetirementUI();
+        if (homeRetirementCanvas != null)
+        {
+            homeRetirementCanvas.SetActive(visible);
         }
     }
 
@@ -1366,6 +1591,7 @@ public class MoneyManager : MonoBehaviour
         if (decadeTransitionModal != null) decadeTransitionModal.SetActive(false);
         if (retirementModal != null) retirementModal.SetActive(false);
         if (gameOverModal != null) gameOverModal.SetActive(false);
+        if (!hasRetired) SetHomeCanvasVisible(false);
 
         isTherapistModalOpen = false;
         isLowFundsAlertOpen = false;
@@ -1463,8 +1689,10 @@ public class MoneyManager : MonoBehaviour
             if (!isDecadeRunning) isDecadeRunning = true;
         }
 
-        if (hudContainer != null) hudContainer.SetActive(true);
-        if (timerTransform != null) timerTransform.gameObject.SetActive(true);
+        if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(!hasRetired);
+        if (hudContainer != null) hudContainer.SetActive(!hasRetired);
+        if (timerTransform != null) timerTransform.gameObject.SetActive(!hasRetired);
+        SetHomeCanvasVisible(hasRetired);
         RefreshSceneMoneyUI();
     }
 

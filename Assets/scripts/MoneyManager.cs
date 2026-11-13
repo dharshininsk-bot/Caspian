@@ -122,6 +122,7 @@ public class MoneyManager : MonoBehaviour
     [SerializeField] private bool isLowFundsAlertOpen = false;
     private bool hasDismissedLowFundsThisThreshold = false;
     [SerializeField] private bool isGameOver = false;
+    private bool isRestarting = false;
 
     // =========================================================================
     // LOAN SYSTEM STATE
@@ -438,7 +439,7 @@ public class MoneyManager : MonoBehaviour
 
     private void Update()
     {
-        if (isGameOver) return;
+        if (isGameOver || isRestarting) return;
 
         string activeScene = SceneManager.GetActiveScene().name;
         if (IsExcludedScene(activeScene))
@@ -499,7 +500,7 @@ public class MoneyManager : MonoBehaviour
             if (isLowFundsAlertOpen)
             {
                 isLowFundsAlertOpen = false;
-        hasDismissedLowFundsThisThreshold = false;
+                hasDismissedLowFundsThisThreshold = false;
                 if (lowFundsBanner != null) lowFundsBanner.SetActive(false);
             }
         }
@@ -1345,7 +1346,12 @@ public class MoneyManager : MonoBehaviour
         hasRetired = true;
         CloseAllModals();
         if (hudContainer != null) hudContainer.SetActive(false);
-        if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(false);
+        UpdateHomeRetirementUI();
+    }
+
+    public void UpdateHomeRetirementUI()
+    {
+        if (!hasRetired) return;
 
         float wealthScore = currentMoney * 2.0f;
         float spiritScore = currentSpirit * 25.0f;
@@ -1389,10 +1395,15 @@ public class MoneyManager : MonoBehaviour
                     $"Credit Score: {currentCreditScore}" +
                     loanStatusLine;
             }
+
+            // Hide fallback procedural modal since the scene's Home Canvas is displayed
+            if (retirementModal != null) retirementModal.SetActive(false);
+            if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(false);
             return;
         }
 
-        // Fallback procedural modal if 'Home' Canvas is not present in the active scene
+        // Fallback procedural modal if 'Home' Canvas is not present in the active scene (e.g. inside a minigame)
+        if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(true);
         if (retirementModal == null) return;
         retirementModal.SetActive(true);
 
@@ -1425,7 +1436,7 @@ public class MoneyManager : MonoBehaviour
         {
             title = "The Indebted Retiree";
             remark = "You reached retirement with an unsettled loan hanging over your golden years.";
-            return "LoanNotPaid";
+            return "LoanNotPayed";
         }
 
         // 2. ZenMaster: Reached top overall value (high wealth, high spirit, and high life score)
@@ -1489,13 +1500,20 @@ public class MoneyManager : MonoBehaviour
 
     private void ResolveHomeRetirementUI()
     {
-        if (homeRetirementCanvas == null)
+        // Re-find if null, destroyed, or referencing an unloaded scene
+        if (homeRetirementCanvas == null || !homeRetirementCanvas.scene.IsValid() || !homeRetirementCanvas.scene.isLoaded)
         {
+            homeRetirementCanvas = null;
+            homePanelImage = null;
+            homeScoreText = null;
+            homeRemarksText = null;
+            homeRetryButton = null;
+
             Canvas[] allCanvases = Resources.FindObjectsOfTypeAll<Canvas>();
             for (int i = 0; i < allCanvases.Length; i++)
             {
                 Canvas c = allCanvases[i];
-                if (c != null && c.gameObject.scene.IsValid() && c.gameObject.name == "Home")
+                if (c != null && c.gameObject.scene.IsValid() && c.gameObject.scene.isLoaded && c.gameObject.name == "Home")
                 {
                     homeRetirementCanvas = c.gameObject;
                     break;
@@ -1557,10 +1575,21 @@ public class MoneyManager : MonoBehaviour
 
     private void SetHomeCanvasVisible(bool visible)
     {
-        ResolveHomeRetirementUI();
-        if (homeRetirementCanvas != null)
+        if (visible)
         {
-            homeRetirementCanvas.SetActive(visible);
+            UpdateHomeRetirementUI();
+        }
+        else
+        {
+            ResolveHomeRetirementUI();
+            if (homeRetirementCanvas != null)
+            {
+                homeRetirementCanvas.SetActive(false);
+            }
+            if (retirementModal != null)
+            {
+                retirementModal.SetActive(false);
+            }
         }
     }
 
@@ -1628,7 +1657,8 @@ public class MoneyManager : MonoBehaviour
             if (gameOverReasonText != null)
             {
                 gameOverReasonText.text =
-                    $"<size=170%><color=#FF1744><b>💀 GAME OVER 💀</b></color></size>\n\n" +
+                    $"<size=170%><color=#FF1744><b>" +
+                    $" GAME OVER </b></color></size>\n\n" +
                     $"<size=130%><color=#FFE082><b>{reason}</b></color></size>\n\n" +
                     $"<b>Final Status:</b>\n" +
                     $"• Credit Score: <color=#80D8FF><b>{currentCreditScore}</b></color>\n" +
@@ -1643,6 +1673,7 @@ public class MoneyManager : MonoBehaviour
 
     public void RestartLifeSimulation()
     {
+        isRestarting = true;
         Time.timeScale = 1f;
         ResetLifeStats();
         SceneManager.LoadScene("worldNew");
@@ -1710,7 +1741,7 @@ public class MoneyManager : MonoBehaviour
         {
             if (decadeTimer <= 30f)
             {
-                hudTimerText.text = $"<color=#FF1744><b>⏳ {timeStr}</b></color>";
+                hudTimerText.text = $"<color=#FF1744><b> {timeStr}</b></color>";
                 if (timerTransform != null)
                 {
                     float jitterX = UnityEngine.Random.Range(-2.5f, 2.5f);
@@ -1725,12 +1756,12 @@ public class MoneyManager : MonoBehaviour
             }
             else if (decadeTimer <= 60f)
             {
-                hudTimerText.text = $"<color=#FFD54F><b>⏳ {timeStr}</b></color>";
+                hudTimerText.text = $"<color=#FFD54F><b> {timeStr}</b></color>";
                 if (timerTransform != null) timerTransform.anchoredPosition = timerBaseAnchoredPos;
             }
             else
             {
-                hudTimerText.text = $"<color=#80D8FF><b>⏳ {timeStr}</b></color>";
+                hudTimerText.text = $"<color=#80D8FF><b> {timeStr}</b></color>";
                 if (timerTransform != null) timerTransform.anchoredPosition = timerBaseAnchoredPos;
             }
         }
@@ -1775,6 +1806,13 @@ public class MoneyManager : MonoBehaviour
 
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        if (isRestarting)
+        {
+            isRestarting = false;
+            hasClockedInThisDecade = false;
+            isLateForJob = false;
+        }
+
         if (IsExcludedScene(scene.name))
         {
             if (hudContainer != null) hudContainer.SetActive(false);
@@ -1800,7 +1838,21 @@ public class MoneyManager : MonoBehaviour
         if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(!hasRetired);
         if (hudContainer != null) hudContainer.SetActive(!hasRetired);
         if (timerTransform != null) timerTransform.gameObject.SetActive(!hasRetired);
-        SetHomeCanvasVisible(hasRetired);
+
+        if (hasRetired)
+        {
+            homeRetirementCanvas = null;
+            homePanelImage = null;
+            homeScoreText = null;
+            homeRemarksText = null;
+            homeRetryButton = null;
+            SetHomeCanvasVisible(true);
+        }
+        else
+        {
+            SetHomeCanvasVisible(false);
+        }
+
         RefreshSceneMoneyUI();
     }
 
@@ -2174,7 +2226,7 @@ public class MoneyManager : MonoBehaviour
         textRect.anchorMax = new Vector2(1f, 1f);
         textRect.offsetMin = new Vector2(30, 10);
         textRect.offsetMax = new Vector2(-30, -15);
-        
+
         TextMeshProUGUI txt = textGO.AddComponent<TextMeshProUGUI>();
         txt.fontSize = 17;
         txt.alignment = TextAlignmentOptions.Center;

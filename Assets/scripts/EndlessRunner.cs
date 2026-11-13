@@ -565,8 +565,8 @@ public class EndlessRunner : MonoBehaviour
             {
                 dynamicGameOverInfo.text =
                     $"<color=#FFE082>You hit a spike!</color>\n\n" +
-                    $"🍎 Total Apples Collected: <b>{score}</b>\n" +
-                    $"<color=#69F0AE>✨ Spirit Gained: <b>+{score}</b></color>\n\n" +
+                    $"Total Apples Collected: <b>{score}</b>\n" +
+                    $"<color=#69F0AE>Spirit Gained: <b>+{score}</b></color>\n\n" +
                     $"<i>Press 'R' or click below to play again.</i>";
             }
         }
@@ -661,7 +661,7 @@ public class EndlessRunner : MonoBehaviour
         TextMeshProUGUI titleText = titleGO.AddComponent<TextMeshProUGUI>();
         titleText.fontSize = 38;
         titleText.alignment = TextAlignmentOptions.Center;
-        titleText.text = "<color=#FF1744><b>💀 GAME OVER 💀</b></color>";
+        titleText.text = "<color=#FF1744><b>GAME OVER</b></color>";
 
         // Info / Score text
         GameObject infoGO = new GameObject("InfoText");

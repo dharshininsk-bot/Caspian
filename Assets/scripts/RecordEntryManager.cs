@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.InputSystem; 
 using TMPro;
 using System.Collections.Generic;
@@ -61,10 +60,6 @@ public class RecordEntryManager : MonoBehaviour
     public int itemCharLimit = 15;
     public int costCharLimit = 6;
 
-    [Header("Table Display Settings")]
-    [Tooltip("If true, clears the default 'Enter text...' placeholder text from cells so it doesn't overlap column dividers.")]
-    public bool hidePlaceholders = true;
-
     // Data generation pools
     private string[] namePool = { "Alice", "Bob", "Charlie", "Diana", "Ethan", "Fiona", "Grace", "Liam", "Sophia", "Noah", "Emma", "Lucas", "Zoya", "Karan", "Priya" };
     private string[] itemPool = { "Console", "Car", "Dress", "Makeup", "Ticket", "CPU", "Phone", "Headset", "Jacket", "Camera", "Monitor" };
@@ -109,7 +104,6 @@ public class RecordEntryManager : MonoBehaviour
     void Start()
     {
         ApplyCharacterLimits();
-        FixInputFieldFormatting();
         PlayBackgroundMusic();
         
         // Register clock-in with central manager

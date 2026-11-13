@@ -3,18 +3,19 @@ using UnityEngine;
 using UnityEngine.Video;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
+using System.IO;
 
 public class VideoManager : MonoBehaviour
 {
     [Header("Video Player")]
     public VideoPlayer videoPlayer;
 
-    [Header("Video Clips")]
-    public VideoClip video1;
-    public VideoClip video2;
-    public VideoClip video3Part1;
-    public VideoClip video3Part2;
-    public VideoClip video4;
+    [Header("Video File Names")]
+    public string video1 = "Scene1.mp4";
+    public string video2 = "Scene2.mp4";
+    public string video3Part1 = "Scene3Part1.mp4";
+    public string video3Part2 = "Scene3Part2.mp4";
+    public string video4 = "Scene4.mp4";
 
     [Header("Voice Over Clips")]
     public AudioSource voiceOverSource;
@@ -34,73 +35,111 @@ public class VideoManager : MonoBehaviour
 
     private int currentSlide = 0;
     private bool videoFinished = false;
+    private bool playingLoopingVideo = false;
+
+    private AudioClip pendingVoiceOver;
+    private bool pendingVoiceLoop;
 
     private void Start()
     {
-        // Automatically find or create AudioSource
+        // Find or create AudioSource
         if (voiceOverSource == null)
         {
             voiceOverSource = GetComponent<AudioSource>();
 
             if (voiceOverSource == null)
-            {
                 voiceOverSource = gameObject.AddComponent<AudioSource>();
-            }
         }
+
+        // Configure Video Player
+        videoPlayer.source = VideoSource.Url;
+        videoPlayer.playOnAwake = false;
 
         // Hide buttons initially
         nextButton.gameObject.SetActive(false);
         playButton.gameObject.SetActive(false);
 
-        // Subscribe to video completion event
+        // Subscribe to events
+        videoPlayer.prepareCompleted += OnVideoPrepared;
         videoPlayer.loopPointReached += OnVideoFinished;
+        videoPlayer.errorReceived += OnVideoError;
 
-        // Add button listeners
+        // Button listeners
         nextButton.onClick.AddListener(NextSlide);
         playButton.onClick.AddListener(PlayPressed);
 
-        // Start Slide 1
+        // Start first video
         PlayVideo(video1, voiceOver1, false, false);
     }
 
-    // Play video and corresponding voice-over
+    // Play video using StreamingAssets URL
     private void PlayVideo(
-        VideoClip video,
+        string videoFile,
         AudioClip voiceOver,
         bool loopVideo,
         bool loopVoiceOver)
     {
         videoFinished = false;
+        playingLoopingVideo = loopVideo;
 
-        // Hide both buttons while video plays
+        // Hide buttons
         nextButton.gameObject.SetActive(false);
         playButton.gameObject.SetActive(false);
 
-        // Stop previous video and audio
+        // Stop previous playback
         videoPlayer.Stop();
         voiceOverSource.Stop();
 
-        // Configure video
-        videoPlayer.clip = video;
+        // Store voice-over
+        pendingVoiceOver = voiceOver;
+        pendingVoiceLoop = loopVoiceOver;
+
+        // Configure looping
         videoPlayer.isLooping = loopVideo;
 
-        // Configure voice-over
-        voiceOverSource.clip = voiceOver;
-        voiceOverSource.loop = loopVoiceOver;
+        // Construct video path
+        string videoPath = Path.Combine(
+            Application.streamingAssetsPath,
+            videoFile
+        );
 
-        // Play video
-        videoPlayer.Play();
+#if UNITY_EDITOR
+    videoPlayer.url = videoPath.Replace("\\", "/");
+#elif UNITY_WEBGL
+    videoPlayer.url = videoPath.Replace("\\", "/");
+#else
+    videoPlayer.url = videoPath.Replace("\\", "/");
+#endif
 
-        // Play voice-over if assigned
-        if (voiceOver != null)
+        Debug.Log("Preparing video: " + videoPlayer.url);
+
+        // Prepare video before playing
+        videoPlayer.Prepare();
+    }
+
+    // Called when video is prepared
+    private void OnVideoPrepared(VideoPlayer vp)
+    {
+        Debug.Log("Video prepared successfully: " + vp.url);
+
+        vp.Play();
+
+        // Play corresponding voice-over
+        if (pendingVoiceOver != null)
         {
+            voiceOverSource.clip = pendingVoiceOver;
+            voiceOverSource.loop = pendingVoiceLoop;
             voiceOverSource.Play();
         }
     }
 
-    // Called automatically when a video finishes
+    // Called when video finishes
     private void OnVideoFinished(VideoPlayer vp)
     {
+        // Ignore completion of looping video
+        if (playingLoopingVideo)
+            return;
+
         Debug.Log("Video finished. Current slide: " + currentSlide);
 
         // SLIDE 1
@@ -109,8 +148,6 @@ public class VideoManager : MonoBehaviour
             voiceOverSource.Stop();
 
             videoFinished = true;
-
-            // Show Next button
             nextButton.gameObject.SetActive(true);
         }
 
@@ -120,18 +157,15 @@ public class VideoManager : MonoBehaviour
             voiceOverSource.Stop();
 
             videoFinished = true;
-
-            // Show Next button
             nextButton.gameObject.SetActive(true);
         }
 
         // SLIDE 3 - FIRST PART FINISHED
         else if (currentSlide == 2)
         {
-            // Stop first voice-over
             voiceOverSource.Stop();
 
-            // Start second video and loop forever
+            // Start second part and loop it
             PlayVideo(
                 video3Part2,
                 voiceOver3Part2,
@@ -139,7 +173,7 @@ public class VideoManager : MonoBehaviour
                 true
             );
 
-            // Show Next button
+            // Allow moving to next slide
             videoFinished = true;
             nextButton.gameObject.SetActive(true);
         }
@@ -150,8 +184,6 @@ public class VideoManager : MonoBehaviour
             voiceOverSource.Stop();
 
             videoFinished = true;
-
-            // Show Play button
             playButton.gameObject.SetActive(true);
         }
     }
@@ -164,7 +196,6 @@ public class VideoManager : MonoBehaviour
 
         videoFinished = false;
 
-        // Hide Next button
         nextButton.gameObject.SetActive(false);
 
         currentSlide++;
@@ -203,26 +234,38 @@ public class VideoManager : MonoBehaviour
         }
     }
 
-    // Load next scene when Play is clicked
+    // Load next scene
     public void PlayPressed()
     {
         if (!videoFinished)
             return;
 
-        // Hide Play button
         playButton.gameObject.SetActive(false);
 
-        // Stop voice-over
         voiceOverSource.Stop();
+        videoPlayer.Stop();
 
-        // Load destination scene
         SceneManager.LoadScene(nextSceneName);
     }
 
+    // Video error handler
+    private void OnVideoError(VideoPlayer vp, string message)
+    {
+        Debug.LogError(
+            "Video Player Error: " + message +
+            "\nVideo URL: " + vp.url
+        );
+    }
+
+    // Unsubscribe events
     private void OnDestroy()
     {
         if (videoPlayer != null)
+        {
+            videoPlayer.prepareCompleted -= OnVideoPrepared;
             videoPlayer.loopPointReached -= OnVideoFinished;
+            videoPlayer.errorReceived -= OnVideoError;
+        }
 
         if (nextButton != null)
             nextButton.onClick.RemoveListener(NextSlide);

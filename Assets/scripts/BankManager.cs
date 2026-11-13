@@ -114,6 +114,8 @@ public class BankManager : MonoBehaviour
         MoneyManager.OnMoneyChanged += HandleCentralMoneyChanged;
         MoneyManager.OnCreditScoreChanged += HandleCentralCreditScoreChanged;
         MoneyManager.OnLoanStateUpdated += HandleCentralLoanStateUpdated;
+        MoneyManager.OnAgeChanged += HandleCentralAgeChanged;
+        MoneyManager.OnDecadeChanged += HandleCentralDecadeChanged;
     }
 
     private void OnDisable()
@@ -121,6 +123,8 @@ public class BankManager : MonoBehaviour
         MoneyManager.OnMoneyChanged -= HandleCentralMoneyChanged;
         MoneyManager.OnCreditScoreChanged -= HandleCentralCreditScoreChanged;
         MoneyManager.OnLoanStateUpdated -= HandleCentralLoanStateUpdated;
+        MoneyManager.OnAgeChanged -= HandleCentralAgeChanged;
+        MoneyManager.OnDecadeChanged -= HandleCentralDecadeChanged;
     }
 
     private void HandleCentralMoneyChanged(float newMoney)
@@ -134,6 +138,27 @@ public class BankManager : MonoBehaviour
         creditScore = newCreditScore;
         UpdateDashboardUI();
         UpdateLoanButtonAvailability();
+    }
+
+    private void HandleCentralAgeChanged(int newAge)
+    {
+        age = newAge;
+        LoadPersistentDataFromMoneyManager();
+        UpdateDashboardUI();
+        if (statusTablePanel != null && statusTablePanel.activeSelf)
+        {
+            UpdateStatusTableContent();
+        }
+    }
+
+    private void HandleCentralDecadeChanged(int newDecade)
+    {
+        LoadPersistentDataFromMoneyManager();
+        UpdateDashboardUI();
+        if (statusTablePanel != null && statusTablePanel.activeSelf)
+        {
+            UpdateStatusTableContent();
+        }
     }
 
     private void HandleCentralLoanStateUpdated()
@@ -179,6 +204,8 @@ public class BankManager : MonoBehaviour
     {
         if (MoneyManager.Instance == null) return;
 
+        MoneyManager.Instance.CheckAndRefreshMaturedInvestments();
+
         bankBalance = MoneyManager.Instance.CurrentMoney;
         age = MoneyManager.Instance.CurrentAge;
         creditScore = MoneyManager.Instance.CurrentCreditScore;
@@ -206,7 +233,63 @@ public class BankManager : MonoBehaviour
             {
                 emergencyHistory.Add(new BankTransaction((ProductType)r.product, r.amount, r.durationYears, r.interestRate, r.calculatedValue, r.status, r.details, r.timestamp));
             }
+
+            CheckAndRefreshFdMaturity();
         }
+    }
+
+    public void CheckAndRefreshFdMaturity()
+    {
+        int currentAge = MoneyManager.Instance != null ? MoneyManager.Instance.CurrentAge : age;
+        bool anyChanged = false;
+        float recalculatedActiveFd = 0f;
+
+        for (int i = 0; i < fdHistory.Count; i++)
+        {
+            var tx = fdHistory[i];
+            if (tx.product == ProductType.FD)
+            {
+                if (tx.status == "ACTIVE")
+                {
+                    int startAge = ExtractAgeFromTimestamp(tx.timestamp);
+                    if (startAge > 0 && currentAge >= startAge + tx.durationYears)
+                    {
+                        tx.status = "MATURED";
+                        tx.details = $"Matured at Age {startAge + tx.durationYears}";
+                        anyChanged = true;
+                    }
+                    else
+                    {
+                        recalculatedActiveFd += tx.amount;
+                    }
+                }
+            }
+        }
+
+        activeFdAmount = recalculatedActiveFd;
+
+        if (anyChanged)
+        {
+            SavePersistentDataToMoneyManager();
+        }
+    }
+
+    private int ExtractAgeFromTimestamp(string timestamp)
+    {
+        if (string.IsNullOrEmpty(timestamp)) return -1;
+        string digits = "";
+        for (int i = 0; i < timestamp.Length; i++)
+        {
+            if (char.IsDigit(timestamp[i]))
+            {
+                digits += timestamp[i];
+            }
+        }
+        if (!string.IsNullOrEmpty(digits) && int.TryParse(digits, out int parsedAge))
+        {
+            return parsedAge;
+        }
+        return -1;
     }
 
     private void SavePersistentDataToMoneyManager()
@@ -459,6 +542,7 @@ public class BankManager : MonoBehaviour
             age = MoneyManager.Instance.CurrentAge;
             creditScore = MoneyManager.Instance.CurrentCreditScore;
             activeLoanAmount = MoneyManager.Instance.HasActiveLoan ? MoneyManager.Instance.ActiveLoanRemainingBalance : 0f;
+            activeFdAmount = MoneyManager.Instance.SavedActiveFdAmount;
         }
 
         netWorth = bankBalance + activeFdAmount + activeEmergencyAmount - activeLoanAmount;
@@ -477,6 +561,7 @@ public class BankManager : MonoBehaviour
     public void UpdateStatusTableContent()
     {
         LoadPersistentDataFromMoneyManager();
+        CheckAndRefreshFdMaturity();
 
         // 1. Definition Text
         if (definitionText != null)
@@ -523,7 +608,7 @@ public class BankManager : MonoBehaviour
                     {
                         foreach (var tx in fdHistory)
                         {
-                            string statusColor = tx.status == "ACTIVE" ? "#00E676" : "#4FC3F7";
+                            string statusColor = tx.status == "ACTIVE" ? "#00E676" : (tx.status == "MATURED" ? "#80D8FF" : "#4FC3F7");
                             fdTable += $"Fixed Deposit      │ {FormatMoney(tx.amount),-10} │ {tx.durationYears} Years   │ {FormatMoney(tx.calculatedValue),-14} │ <color={statusColor}><b>{tx.status}</b></color>\n";
                         }
                     }

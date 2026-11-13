@@ -249,6 +249,51 @@ public class MoneyManager : MonoBehaviour
         public bool hasMatured;
     }
     [SerializeField] private List<InvestmentRecord> activeInvestments = new List<InvestmentRecord>();
+    public List<InvestmentRecord> ActiveInvestments => activeInvestments;
+
+    public void CheckAndRefreshMaturedInvestments()
+    {
+        float totalMaturedPayout = 0f;
+        for (int i = 0; i < activeInvestments.Count; i++)
+        {
+            var inv = activeInvestments[i];
+            if (!inv.hasMatured && currentAge >= inv.matureAge)
+            {
+                inv.hasMatured = true;
+                totalMaturedPayout += inv.maturityValue;
+
+                // Update matching record in savedFdHistory
+                for (int j = 0; j < savedFdHistory.Count; j++)
+                {
+                    var r = savedFdHistory[j];
+                    if (r.status == "ACTIVE" && Mathf.Approximately(r.amount, inv.principal) && r.durationYears == inv.tenureYears)
+                    {
+                        r.status = "MATURED";
+                        r.details = $"Matured at Age {inv.matureAge} (+{FormatMoney(inv.maturityValue - inv.principal)})";
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Recalculate remaining active FD amount
+        float remainingActiveFd = 0f;
+        for (int j = 0; j < savedFdHistory.Count; j++)
+        {
+            if (savedFdHistory[j].status == "ACTIVE")
+            {
+                remainingActiveFd += savedFdHistory[j].amount;
+            }
+        }
+        savedActiveFdAmount = remainingActiveFd;
+
+        if (totalMaturedPayout > 0f)
+        {
+            currentMoney += totalMaturedPayout;
+            totalInvestmentPayouts += totalMaturedPayout;
+            OnMoneyChanged?.Invoke(currentMoney);
+        }
+    }
 
     // Career & Statistics
     private float totalLifetimeEarnings = 0f;
@@ -957,6 +1002,18 @@ public class MoneyManager : MonoBehaviour
             return;
         }
 
+        // If player is already in JobMe scene, auto-record clock-in on-time and suppress banner/penalty
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (IsJobScene(activeScene))
+        {
+            hasClockedInThisDecade = true;
+            isLateForJob = false;
+            onTimeClockIns++;
+            if (jobPromptBanner != null && jobPromptBanner.activeSelf)
+                jobPromptBanner.SetActive(false);
+            return;
+        }
+
         float timePassedThisDecade = cycleDurationSeconds - decadeTimer;
 
         if (timePassedThisDecade <= firstMinuteJobWindowSeconds)
@@ -1007,7 +1064,8 @@ public class MoneyManager : MonoBehaviour
         hasClockedInThisDecade = true;
         float timePassed = cycleDurationSeconds - decadeTimer;
 
-        if (timePassed <= firstMinuteJobWindowSeconds)
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (IsJobScene(activeScene) || timePassed <= firstMinuteJobWindowSeconds)
         {
             isLateForJob = false;
             onTimeClockIns++;
@@ -1098,8 +1156,31 @@ public class MoneyManager : MonoBehaviour
                 inv.hasMatured = true;
                 totalMaturedPayout += inv.maturityValue;
                 maturedCount++;
+
+                // Update matching record in savedFdHistory to MATURED
+                for (int j = 0; j < savedFdHistory.Count; j++)
+                {
+                    var r = savedFdHistory[j];
+                    if (r.status == "ACTIVE" && Mathf.Approximately(r.amount, inv.principal) && r.durationYears == inv.tenureYears)
+                    {
+                        r.status = "MATURED";
+                        r.details = $"Matured at Age {inv.matureAge} (+{FormatMoney(inv.maturityValue - inv.principal)})";
+                        break;
+                    }
+                }
             }
         }
+
+        // Recalculate remaining active FD amount
+        float remainingActiveFd = 0f;
+        for (int j = 0; j < savedFdHistory.Count; j++)
+        {
+            if (savedFdHistory[j].status == "ACTIVE")
+            {
+                remainingActiveFd += savedFdHistory[j].amount;
+            }
+        }
+        savedActiveFdAmount = remainingActiveFd;
 
         if (totalMaturedPayout > 0f)
         {
@@ -1179,6 +1260,17 @@ public class MoneyManager : MonoBehaviour
         loanDismissTimer = 0f;
         isLoanReminderOnRight = false;
         loanRightReminderTimer = 0f;
+
+        // If player is already in JobMe scene at the start of the decade, auto clock-in without penalty
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (IsJobScene(activeScene))
+        {
+            hasClockedInThisDecade = true;
+            isLateForJob = false;
+            onTimeClockIns++;
+            if (jobPromptBanner != null) jobPromptBanner.SetActive(false);
+            Debug.Log($"[MoneyManager] Decade {currentDecadeIndex} started while already in Job scene ({activeScene}). Clocked in automatically with zero penalty.");
+        }
 
         // At the very beginning of each cycle where repayment is active (not the grace decade),
         // display a warning notification if an active loan exists.
@@ -1674,6 +1766,13 @@ public class MoneyManager : MonoBehaviour
         return s.Contains("intro");
     }
 
+    public bool IsJobScene(string sceneName)
+    {
+        if (string.IsNullOrEmpty(sceneName)) return false;
+        string s = sceneName.ToLowerInvariant();
+        return s.Equals("jobme") || s.Equals("job_me") || s.Contains("jobme") || s.Contains("job_me");
+    }
+
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         if (IsExcludedScene(scene.name))
@@ -1687,6 +1786,15 @@ public class MoneyManager : MonoBehaviour
         {
             if (Time.timeScale == 0f) Time.timeScale = 1f;
             if (!isDecadeRunning) isDecadeRunning = true;
+        }
+
+        if (IsJobScene(scene.name) && !hasClockedInThisDecade)
+        {
+            hasClockedInThisDecade = true;
+            isLateForJob = false;
+            onTimeClockIns++;
+            if (jobPromptBanner != null) jobPromptBanner.SetActive(false);
+            Debug.Log($"[MoneyManager] Arrived at Job scene ({scene.name}). Auto clocked-in on-time without penalty.");
         }
 
         if (persistentHUDCanvas != null) persistentHUDCanvas.gameObject.SetActive(!hasRetired);
